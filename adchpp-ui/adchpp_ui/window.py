@@ -184,6 +184,10 @@ class ConfigWindow(QMainWindow):
         )
         self.listener_security_level = _line_edit(0, 5)
         self.listener_cipher_suites = QLineEdit()
+        self.listener_cipher_suites12 = QLineEdit()
+        self.listener_cipher_suites12.setPlaceholderText("default: forward-secret suites only")
+        self.listener_groups = QLineEdit()
+        self.listener_groups.setPlaceholderText("default: X25519MLKEM768 first, then classical groups")
         for label, widget in (
             ("Port:", self.listener_port),
             ("Transport:", self.listener_tls),
@@ -199,6 +203,8 @@ class ConfigWindow(QMainWindow):
             ("Minimum version:", self.listener_min_version),
             ("Security level (0–5):", self.listener_security_level),
             ("TLS 1.3 cipher suites:", self.listener_cipher_suites),
+            ("TLS 1.2 cipher suites:", self.listener_cipher_suites12),
+            ("Key exchange groups:", self.listener_groups),
         ):
             form.addRow(label, widget)
         splitter.addWidget(form_box)
@@ -433,6 +439,8 @@ class ConfigWindow(QMainWindow):
         self.listener_min_version.setCurrentIndex(min(max(version, 0), 3))
         self.listener_security_level.setText(listener.security_level)
         self.listener_cipher_suites.setText(listener.cipher_suites13)
+        self.listener_cipher_suites12.setText(listener.cipher_suites12)
+        self.listener_groups.setText(listener.groups)
 
     def _read_listener_form(self) -> ListenerSettings:
         return ListenerSettings(
@@ -450,6 +458,8 @@ class ConfigWindow(QMainWindow):
             min_version=str(self.listener_min_version.currentIndex()),
             security_level=self.listener_security_level.text(),
             cipher_suites13=self.listener_cipher_suites.text(),
+            cipher_suites12=self.listener_cipher_suites12.text(),
+            groups=self.listener_groups.text(),
         )
 
     def _select_listener(self) -> None:

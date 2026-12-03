@@ -99,8 +99,12 @@ void loadXML(Core &core, const string& aFileName)
 						server->TLSParams.cert = File::makeAbsolutePath(xml.getChildAttrib("Certificate"));
 						server->TLSParams.pkey = File::makeAbsolutePath(xml.getChildAttrib("PrivateKey"));
 						server->TLSParams.trustedPath = File::makeAbsolutePath(xml.getChildAttrib("TrustedPath"));
-						server->TLSParams.dh = File::makeAbsolutePath(xml.getChildAttrib("DHParams"));
+						// Optional; an empty name must stay empty rather than become the application folder.
+						const string dh = xml.getChildAttrib("DHParams");
+						server->TLSParams.dh = dh.empty() ? dh : File::makeAbsolutePath(dh);
 						server->TLSParams.cipherSuites13 = xml.getChildAttrib("CipherSuites1_3");
+						server->TLSParams.cipherSuites12 = xml.getChildAttrib("CipherSuites1_2");
+						server->TLSParams.groups = xml.getChildAttrib("Groups");
 						if (xml.getChildAttrib("MinVersion") != Util::emptyString) {
 							server->TLSParams.minVersion = getProtoVersion(xml.getIntChildAttrib("MinVersion")); 
 						}

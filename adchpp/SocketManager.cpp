@@ -29,6 +29,7 @@
 
 #ifdef HAVE_OPENSSL
 #include <boost/asio/ssl.hpp>
+#include <openssl/err.h>
 #endif
 
 #include <boost/date_time/posix_time/time_parsers.hpp>
@@ -51,7 +52,8 @@ prepared(false),
 bufferSize(1024),
 maxBufferSize(16 * 1024),
 overflowTimeout(60 * 1000),
-disconnectTimeout(10 * 1000)
+disconnectTimeout(10 * 1000),
+tlsSummaryScheduled(false)
 {
 }
 
@@ -160,7 +162,7 @@ class TLSSocketStream : public SocketStream<ssl::stream<ip::tcp::socket> > {
 	};
 
 public:
-	TLSSocketStream(io_service& x, ssl::context& y) : Stream(x, y) { }
+	TLSSocketStream(io_service& x, ssl::context& y, SocketManager& manager_) : Stream(x, y), manager(manager_) { }
 
 	virtual void init(const InitHandler& postInit) {
 		sock.async_handshake(ssl::stream_base::server, std::bind(&TLSSocketStream::handleHandshake,
@@ -181,8 +183,21 @@ public:
 
 private:
 	void handleHandshake(const error_code& ec, const InitHandler& postInit) {
+		if(!ec) {
+			SSL* ssl = sock.native_handle();
+			const char* version = SSL_get_version(ssl);
+#if OPENSSL_VERSION_NUMBER >= 0x30200000L
+			const char* group = SSL_get0_group_name(ssl);
+#else
+			const char* group = 0;
+#endif
+			// A TLS 1.2 key exchange without a group is a static RSA one, which the default cipher list doesn't have.
+			manager.recordTlsHandshake(version ? version : "unknown", group ? group : "no group");
+		}
 		postInit(ec);
 	}
+
+	SocketManager& manager;
 };
 
 #endif
@@ -228,12 +243,33 @@ public:
 		    //context->set_password_callback(boost::bind(&server::get_password, this));
 		    context->use_certificate_chain_file(info->TLSParams.cert);
 		    context->use_private_key_file(info->TLSParams.pkey, ssl::context::pem);
-		    context->use_tmp_dh_file(info->TLSParams.dh);
+		    if (!info->TLSParams.dh.empty()) {
+			    context->use_tmp_dh_file(info->TLSParams.dh);
+		    }
 		    SSL_CTX_set_min_proto_version(context->native_handle(), info->TLSParams.minVersion);
 		    if (info->TLSParams.cipherSuites13 != Util::emptyString) {
 			    SSL_CTX_set_ciphersuites(context->native_handle(), info->TLSParams.cipherSuites13.c_str());
 		    }
 		    SSL_CTX_set_security_level(context->native_handle(), info->TLSParams.securityLevel);
+
+		    // The cipher suites of TLS 1.2 and earlier: forward secret ones only, unless the hub's owner chose otherwise.
+		    const string& ciphers = info->TLSParams.cipherSuites12.empty() ? string(DEFAULT_TLS12_CIPHERS) : info->TLSParams.cipherSuites12;
+		    if (!SSL_CTX_set_cipher_list(context->native_handle(), ciphers.c_str())) {
+			    ERR_clear_error();
+			    throw runtime_error("None of the TLS 1.2 cipher suites in CipherSuites1_2 (" + ciphers + ") is available");
+		    }
+
+		    // Key exchange groups, the post-quantum hybrid first. "DEFAULT" leaves the library's own list.
+		    const bool defaultGroups = info->TLSParams.groups.empty();
+		    const string& groups = defaultGroups ? string(DEFAULT_TLS_GROUPS) : info->TLSParams.groups;
+		    if (groups != "DEFAULT" && !SSL_CTX_set1_groups_list(context->native_handle(), groups.c_str())) {
+			    ERR_clear_error();
+			    if (!defaultGroups) {
+				    throw runtime_error("The key exchange groups in Groups (" + groups + ") are not valid");
+			    }
+			    // The library is too old for the group list syntax: keep its groups rather than lose TLS.
+			    LOGC(sm.getCore(), SocketManager::className, "This OpenSSL doesn't know the default key exchange groups; using its own, without the post-quantum hybrid unless it has one");
+		    }
 		}
 #endif
 
@@ -250,7 +286,7 @@ public:
 
 #ifdef HAVE_OPENSSL
 		if(context) {
-			auto s = make_shared<TLSSocketStream>(sm.io, *context);
+			auto s = make_shared<TLSSocketStream>(sm.io, *context, sm);
 			auto socket = make_shared<ManagedSocket>(sm, s);
 			acceptor.async_accept(s->sock.lowest_layer(), std::bind(&SocketFactory::handleAccept, shared_from_this(), std::placeholders::_1, socket));
 		} else {
@@ -475,7 +511,46 @@ void SocketManager::cancelTimer(timer_ptr timer, Callback* callback) {
 	delete callback;
 }
 
+void SocketManager::recordTlsHandshake(const std::string& version, const std::string& group) {
+	bool schedule = false;
+	{
+		FastMutex::Lock l(tlsMutex);
+		++tlsHandshakes[version + " " + group];
+		if(!tlsSummaryScheduled) {
+			tlsSummaryScheduled = true;
+			schedule = true;
+		}
+	}
+	if(schedule) {
+		addTimedJob(60L * 60 * 1000, std::bind(&SocketManager::logTlsSummary, this));
+	}
+}
+
+void SocketManager::logTlsSummary() {
+	std::map<std::string, size_t> counts;
+	{
+		FastMutex::Lock l(tlsMutex);
+		counts.swap(tlsHandshakes);
+	}
+	if(counts.empty()) {
+		return;
+	}
+	size_t total = 0, postQuantum = 0;
+	string details;
+	for(auto i = counts.begin(); i != counts.end(); ++i) {
+		const bool pq = i->first.find("MLKEM") != string::npos;
+		total += i->second;
+		if(pq) {
+			postQuantum += i->second;
+		}
+		details += (details.empty() ? "" : ", ") + Util::toString(static_cast<int>(i->second)) + " " + i->first + (pq ? " (post-quantum)" : "");
+	}
+	LOG(SocketManager::className, "TLS handshakes since the last summary: " + details + "; " +
+		Util::toString(static_cast<int>(postQuantum)) + " of " + Util::toString(static_cast<int>(total)) + " used the post-quantum key exchange");
+}
+
 void SocketManager::shutdown() {
+	logTlsSummary();
 	closeFactories();
 
 	work.reset();

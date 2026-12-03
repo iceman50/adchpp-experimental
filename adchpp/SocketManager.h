@@ -24,6 +24,9 @@
 
 #include "forward.h"
 #include "ServerInfo.h"
+#include "Mutex.h"
+
+#include <map>
 
 #include <boost/asio/io_service.hpp>
 #include <boost/asio/deadline_timer.hpp>
@@ -100,6 +103,12 @@ public:
 	SocketStats &getStats() { return stats; }
 
 	Core &getCore() { return core; }
+
+	/** Counts a completed TLS handshake by protocol version and key exchange group; a summary of the counts goes
+	 * to the log once an hour, so the use of the post-quantum key exchange can be seen. */
+	void recordTlsHandshake(const std::string& version, const std::string& group);
+	/** Logs the handshakes counted since the last summary, if there were any, and starts counting again. */
+	void logTlsSummary();
 private:
 	friend class Core;
 	friend class ManagedSocket;
@@ -135,6 +144,10 @@ private:
 	size_t maxBufferSize; /// Max allowed write buffer size for each socket
 	size_t overflowTimeout;
 	size_t disconnectTimeout;
+
+	FastMutex tlsMutex;
+	std::map<std::string, size_t> tlsHandshakes; /// "TLSv1.3 X25519MLKEM768" -> count since the last summary
+	bool tlsSummaryScheduled;
 
 	static const std::string className;
 

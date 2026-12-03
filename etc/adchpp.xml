@@ -89,8 +89,10 @@
 			HubAddress4="192.0.2.10" HubAddress6="2001:db8::10"/>
 
 		To create secure connections, set TLS="1" and define the following (preferably absolute)
-		paths: Certificate, PrivateKey, TrustedPath, DHParams. An example secure server setting:
-		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/" DHParams="certs/dhparam.pem"/>
+		paths: Certificate, PrivateKey, TrustedPath. DHParams is optional: it is only used by TLS 1.2
+		cipher suites with a finite-field Diffie-Hellman key exchange (DHE), and the default cipher
+		suites have none. An example secure server setting:
+		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/"/>
 
 		Simple OpenSSL commands to generate files used for secure connections:
 		openssl genrsa -out privkey.pem 2048
@@ -108,10 +110,19 @@
 		MinVersion, minumum TLS protocol version. Values: 0 => 1.0; 1 => 1.1; 2 => 1.2; 3 -> 1.3.
 		Default = 2
 		SecurityLevel, connection security level. Values: 0...5. Default = 1. More information : https://www.openssl.org/docs/man1.1.1/man3/SSL_CTX_get_security_level.html
-		CipherSuite1_3, List of TLSv1.3 ciphersuite names in order of preference. More information : https://www.openssl.org/docs/man1.1.1/man3/SSL_CTX_set_ciphersuites.html
+		CipherSuites1_3, List of TLSv1.3 ciphersuite names in order of preference. More information : https://www.openssl.org/docs/man1.1.1/man3/SSL_CTX_set_ciphersuites.html
+		CipherSuites1_2, OpenSSL cipher list for TLS 1.2 and earlier. Default = only suites with forward
+		secrecy (ECDHE, mostly with AES-GCM or ChaCha20-Poly1305), so a recording of a session can't be
+		decrypted later with a stolen or broken server key. Use "DEFAULT" for OpenSSL's own list, which also
+		has suites without forward secrecy. The hub does not start listening if no suite in the list is available.
+		Groups, TLS 1.3 key exchange groups in order of preference. Default = the post-quantum hybrid
+		X25519MLKEM768 first, then classical groups, so a recording of a session stays unreadable to a
+		future quantum computer when the client supports it too (OpenSSL 3.5 or later). Use "DEFAULT" for
+		the library's own list. The hub does not start listening if a group name is not valid.
+		The hub logs a summary of the TLS versions and groups clients negotiated once an hour.
 
 		An example of secure server with non-default TLS connection parameters:
-		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/" DHParams="certs/dhparam.pem" MinVersion="3" SecurityLevel="2" 
+		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/" MinVersion="3" SecurityLevel="2" 
 		CipherSuites1_3="TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"/>
 		-->
 		<Server Port="2780"/>

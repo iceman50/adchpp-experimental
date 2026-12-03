@@ -48,6 +48,8 @@ class ListenerSettings:
     min_version: str = "2"
     security_level: str = "1"
     cipher_suites13: str = ""
+    cipher_suites12: str = ""
+    groups: str = ""
 
 
 CORE_XML_FIELDS = (
@@ -77,6 +79,8 @@ LISTENER_ATTRIBUTES = (
     ("min_version", "MinVersion", False),
     ("security_level", "SecurityLevel", False),
     ("cipher_suites13", "CipherSuites1_3", False),
+    ("cipher_suites12", "CipherSuites1_2", False),
+    ("groups", "Groups", False),
 )
 
 SAFE_PLUGIN_NAME = re.compile(r"^[A-Za-z0-9_.-]+$")

@@ -7,6 +7,35 @@ iceman50 ADCH++ changelog
 This file records changes maintained by the iceman50 ADCH++ fork. The
 upstream project history remains in changelog.txt.
 
+2026-12-03
+----------
+
+TLS and post-quantum key exchange
+
+* TLS 1.2 and earlier now use only cipher suites with forward secrecy by default
+  (ECDHE with AES-GCM or ChaCha20-Poly1305, plus ECDHE with CBC and SHA-256 for
+  older clients). Before, the server set no cipher list, so a client could pick
+  plain RSA key exchange or non-ephemeral CBC suites, and a recording of such a
+  session could be decrypted later with a stolen or broken server key. Added the
+  CipherSuites1_2 listener setting; the value DEFAULT restores OpenSSL's list.
+* TLS 1.3 key exchange groups are now set explicitly, with the post-quantum
+  hybrid X25519MLKEM768 first, then the classical groups. This is what OpenSSL
+  3.5 already offered by default, written out so it doesn't change with the
+  library; with the P-256 hybrid added. Added the Groups listener setting; the
+  value DEFAULT leaves the library's own list.
+* DHParams is optional. A secure listener without it used to fail at startup
+  (an empty name became the application folder); it is only needed by DHE cipher
+  suites, which the defaults have none of.
+* An invalid CipherSuites1_2 or Groups value stops that listener from starting
+  and the log says why, instead of starting with weaker settings.
+* The log gets a summary of how many TLS handshakes used each protocol version
+  and key exchange group, and how many were post-quantum, once an hour and when
+  the hub stops.
+* The configuration UI has fields for CipherSuites1_2 and Groups.
+* Rebuilt against OpenSSL 3.5.8 (static).
+* Added test/test_tls_hardening.py, which starts the hub and checks all of this
+  with openssl s_client (openssl 3.5 or later on PATH).
+
 2026-09-06
 ----------
 

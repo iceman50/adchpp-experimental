@@ -160,7 +160,7 @@ TIP: The default adchpp.xml config file provided with the package lists all the 
 
 ==== Setting up a secure ADCS connection
 
-To be able to connect to your hub in a secure encrypted way (ADCS connections), in the Server Port entry set TLS="1" and specify the following paths for certificate files: Certificate, PrivateKey, TrustedPath, DHParams.
+To be able to connect to your hub in a secure encrypted way (ADCS connections), in the Server Port entry set TLS="1" and specify the following paths for certificate files: Certificate, PrivateKey, TrustedPath. DHParams is optional; it is only needed by TLS 1.2 cipher suites with a finite-field Diffie-Hellman key exchange, which the defaults don't use.
 
 IMPORTANT: Linux users should always use _absolute_ path's in this setting.
 
@@ -171,7 +171,7 @@ An example of a Server setting for encrypted connections:
 [source,xml]
 	<Servers>
 		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" 
-		TrustedPath="certs/trusted/" DHParams="certs/dhparam.pem"/>
+		TrustedPath="certs/trusted/"/>
 	</Servers>
 ---------------------------------------------------------------------
 In this example you will use the address adcs://yourdomain:2780 in your DC client to log on to your hub.
