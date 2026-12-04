@@ -4,6 +4,7 @@ local base = _G
 module('aio')
 local io = base.require('io')
 local json = base.require('json')
+local os = base.require('os')
 
 -- forward declarations.
 local read_file, write_file
@@ -53,6 +54,29 @@ function save_file(path, contents)
 	return write_file(path, contents)
 end
 
+-- Stage the complete file before rotating the current copy into load_file's backup.
+-- Windows requires the rename destination to be absent.
+function replace_file(path, contents)
+	local err = write_file(path .. '.new', contents)
+	if err then return err end
+
+	local current, open_err, code = io.open(path, 'r')
+	if current then
+		current:close()
+		os.remove(path .. '.tmp')
+		local moved, move_err = os.rename(path, path .. '.tmp')
+		if not moved then return move_err end
+	elseif code ~= 2 then -- ENOENT on Windows and Linux
+		return open_err
+	end
+
+	local moved, move_err = os.rename(path .. '.new', path)
+	if not moved then
+		if current then os.rename(path .. '.tmp', path) end
+		return move_err
+	end
+end
+
 -- wrapper around a json decoder, suitable for use as the post_load param of load_file.
 function json_loader(str)
 	local ok, ret = base.pcall(json.decode, str)
@@ -100,8 +124,8 @@ write_file = function(path, contents)
 		return 'Unable to open ' .. path .. ' for writing'
 	end
 
-	base.pcall(function()
-		file:write(contents)
-		file:close()
-	end)
+	local written, write_err = file:write(contents)
+	local closed, close_err = file:close()
+	if not written then return write_err end
+	if not closed then return close_err end
 end

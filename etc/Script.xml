@@ -9,5 +9,6 @@
 		<Script>access.bot.lua</Script>
 		<Script>history.lua</Script>
 		<Script>texts.lua</Script>
+		<Script>community.lua</Script>
 	</Engine>
 </ScriptPlugin>

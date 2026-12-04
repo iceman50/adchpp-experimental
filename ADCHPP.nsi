@@ -118,6 +118,7 @@ Section "MainSection" SEC01
   File "plugins\Script\examples\history.lua"
   File "plugins\Script\examples\json.lua"
   File "plugins\Script\examples\texts.lua"
+  File "plugins\Script\examples\community.lua"
   File "plugins\Script\examples\checkemptyinbloom.lua"
   CreateDirectory $INSTDIR\Scripts\FL_Database
   SetOutPath "$INSTDIR\Docs"
@@ -201,6 +202,9 @@ Section Uninstall
   Remove: 
   Delete "$INSTDIR\config\users.txt"
   Delete "$INSTDIR\config\history.txt"
+  Delete "$INSTDIR\config\community.json"
+  Delete "$INSTDIR\config\community.json.tmp"
+  Delete "$INSTDIR\config\community.json.new"
   Delete "$INSTDIR\config\settings.txt"
   Delete "$INSTDIR\config\motd.txt"
   Delete "$INSTDIR\config\about.txt"
@@ -275,6 +279,7 @@ Section Uninstall
   Delete "$INSTDIR\Scripts\json.lua"
   Delete "$INSTDIR\Scripts\motd.lua"
   Delete "$INSTDIR\Scripts\texts.lua"
+  Delete "$INSTDIR\Scripts\community.lua"
   Delete "$INSTDIR\Scripts\checkemptyinbloom.lua"
   Delete "$INSTDIR\Docs\images\icons\*.*"
   Delete "$INSTDIR\Docs\images\*.*"

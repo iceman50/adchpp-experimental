@@ -202,7 +202,7 @@ Above the basic functions provided by the core ADCH\++ relies on scripts perform
 
 The Lua scripts shipped with ADCH++ are configured to run by default. They should be always properly loaded to get the functionality described in the rest of this guide. If you want to use additional scripts then locate the Script.xml file and ensure that the scripts that you want to run are properly _added_ to the existing ones.
 
-.Example: Default Script.xml, it loads the core Lua scripts, a chat history script and a "texts" script.
+.Example: Default Script.xml with chat history, hub texts and the experimental community commands.
 ---------------------------------------------------------------------
 [source,xml]
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
@@ -215,6 +215,7 @@ The Lua scripts shipped with ADCH++ are configured to run by default. They shoul
 		<Script>access.bot.lua</Script>
 		<Script>history.lua</Script>
 		<Script>texts.lua</Script>
+		<Script>community.lua</Script>
 	</Engine>
 </ScriptPlugin>
 ---------------------------------------------------------------------
@@ -368,6 +369,32 @@ Most commands are also available in the user menu of the connected ADC clients p
 |==============================================
 
 The above list contains the basic hub commands only. Many additional commands not listed here, e.g. those that belong to the advanced hub security and discussed later or in the https://adchpp.sourceforge.io/user_guide/expert_guide.html[Expert guide] in detail.
+
+==== Experimental community commands
+
+The stock Script.xml loads community.lua. To enable it on an existing hub, install the
+packaged community.lua, aio.lua and json.lua in your scripts directory and add
+<Script>community.lua</Script> after texts.lua in the Lua engine of your existing
+Script.xml. Reload the scripts with +reload or restart the hub.
+
+* +start gives members a short guide. +myconnection privately shows the connection
+  address, advertised IPv4 and IPv6 addresses, and total and free upload slots.
+* +maint shows planned downtime. An operator can use +maint in 30m Hub upgrade,
+  +maint in 2h Network work, or +maint cancel. Members see the notice when scheduled
+  and at login. A five-minute reminder is sent for notices scheduled further ahead.
+  Notices expire at the scheduled time. The operator controls the actual restart.
+* +report nick reason privately submits a numbered report. Members can file one
+  report per CID every five minutes. Reasons can be up to 500 bytes.
+* Operators use +modqueue or +modqueue list 2 to browse open reports. Use
+  +modqueue show 12, +modqueue claim 12, +modqueue note 12 Followed up with member,
+  and +modqueue close 12 to handle a ticket. Closed reports remain available by ID.
+
+The configuration directory holds report text, reporter CIDs, operator notes and
+the scheduled notice in community.json, with the previous save in community.json.tmp.
+Keep these files private when backing up or sharing configuration. The queue retains
+up to 200 tickets. When full, new reports replace the oldest filed closed ticket
+whose five-minute submission cooldown has elapsed. If no ticket can be replaced,
+the sender is directed to contact an operator.
 
 ==== Basic hub settings
 To see what basic configuration parameters are available for your hub and what are their current values you should enter:
