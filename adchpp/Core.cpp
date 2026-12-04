@@ -34,7 +34,23 @@ shared_ptr<Core> Core::create(const std::string &configPath) {
 	return ret;
 }
 
-Core::Core(const std::string &configPath) : configPath(configPath), startTime(time::now())
+// The scripting API counts seconds since 1970-01-01 in local civil time.
+static std::time_t localEpochSeconds() {
+	const std::time_t now = std::time(nullptr);
+	std::tm local{};
+#ifdef _WIN32
+	if(localtime_s(&local, &now) != 0)
+		return -1;
+	return _mkgmtime(&local);
+#else
+	if(!localtime_r(&now, &local))
+		return -1;
+	return timegm(&local);
+#endif
+}
+
+Core::Core(const std::string &configPath) :
+	configPath(configPath), startTime(localEpochSeconds()), startedAt(time::SteadyClock::now())
 {
 }
 

@@ -153,6 +153,13 @@ struct SocketStats {
 	int64_t recvBytes;
 };
 
+#ifdef SWIGLUA
+#define TIMER_STATE_ARG , lua_State* L
+#define TIMER_OWNER_ARG , lua_topointer(L, LUA_REGISTRYINDEX)
+#else
+#define TIMER_STATE_ARG
+#define TIMER_OWNER_ARG
+#endif
 class SocketManager {
 public:
 	typedef std::function<void()> Callback;
@@ -161,19 +168,22 @@ public:
 		- SWIG fails to convert a script function to const Callback&.
 		- SWIG has trouble choosing the overload of addJob / addTimedJob to use.
 		*/
-		void addJob(const long msec, Callback callback) {
-			self->addJob(msec, callback);
+		void addJob(const long msec, Callback callback TIMER_STATE_ARG) {
+			self->addJob(msec, callback TIMER_OWNER_ARG);
 		}
-		void addJob_str(const std::string& time, Callback callback) {
-			self->addJob(time, callback);
+		void addJob_str(const std::string& time, Callback callback TIMER_STATE_ARG) {
+			self->addJob(time, callback TIMER_OWNER_ARG);
 		}
-		Callback addTimedJob(const long msec, Callback callback) {
-			return self->addTimedJob(msec, callback);
+		Callback addTimedJob(const long msec, Callback callback TIMER_STATE_ARG) {
+			return self->addTimedJob(msec, callback TIMER_OWNER_ARG);
 		}
-		Callback addTimedJob_str(const std::string& time, Callback callback) {
-			return self->addTimedJob(time, callback);
+		Callback addTimedJob_str(const std::string& time, Callback callback TIMER_STATE_ARG) {
+			return self->addTimedJob(time, callback TIMER_OWNER_ARG);
 		}
 	}
+
+#undef TIMER_STATE_ARG
+#undef TIMER_OWNER_ARG
 
 	void setBufferSize(size_t newSize);
 	size_t getBufferSize() const;

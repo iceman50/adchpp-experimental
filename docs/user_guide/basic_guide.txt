@@ -49,20 +49,7 @@ image:images/img_adchpp_release_build.png["ADCH++ release build"]
 Installing on Linux/Unix operating systems requires a compilation of the source code as ADCH\++ doesn't come as an installable package. The procedure requires basic knowledge of shell scripting/usage for the default shell application that comes with the Linux distribution of your choice.
 You need a Linux distribution with at least 2.6-based kernel to run the compiled ADCH++ binary.
 
-The source code is available via Sourceforge downloads (official releases) or from our Mercurial repository (current development version).
-
-Download the latest released source code from https://sourceforge.net/projects/adchpp/files/
-
-Download the latest development snapshot from the Mercurial repository at https://sourceforge.net/p/adchpp/code/ci/default/tree/
-
-As a third option you can checkout the Mercurial repository by installing the Mercurial source control management tool client (should be available as a package called _'mercurial'_ in every major Linux distributions) and do the compile process from inside the local branch. This will also result correct revision information compiled into the ADCH++ executable.
-After installing Mercurial open a shell window and navigate to a path where you want to create a folder for the local branch and type:
-
---------------------------------------
-hg clone http://hg.code.sf.net/p/adchpp/code adchpp
---------------------------------------
-
-This will result a copy of the development branch in a folder named _adchpp_ in the current path where the command issued from.
+For the experimental build, use the `experimental/cxx17-no-boost` branch in your Git checkout. The daemon reports its Git revision when built from this checkout.
 
 The following tools needs to be installed to compile ADCH++ on a Linux/Unix machine:
 
@@ -73,7 +60,8 @@ The following tools needs to be installed to compile ADCH++ on a Linux/Unix mach
 | swig 				| 
 | python 			|(version 3.x.x)
 | scons				|(version 4.0.0 or higher)
-| gcc-c++			|(version 4.4.x or higher, in some distros it is called build-essential which includes all the necessary build tools)
+| gcc-c++			|(C++17 compiler and standard library)
+| libasio-dev / asio-devel | standalone Asio headers (reference version 1.30.2)
 | libstdc++-devel	|(the package name may include a version number and/or the architecture in some distros)
 | readline-devel	|(in some distros it is called differently like libreadline-dev, sys-libs/readline, etc...)
 | openssl			|(needed for creating certificates only)
@@ -82,14 +70,14 @@ The following tools needs to be installed to compile ADCH++ on a Linux/Unix mach
 | ruby (optional)	|(version 1.9.2 or higher, only needed for possible Ruby plugins, not used by default)
 |==============================================
 
-If you have downloaded any of the zip archives then unpack the source code to a folder, open a shell prompt and navigate to the folder containing the source code. If you used Mercurial to fetch the source code then navigate to the root folder of your local branch. 
+Navigate to the root of the experimental source tree.
 Inside the folder type:
 
 --------------------------------------
 scons mode=release
 --------------------------------------
 
-Once compiled without errors the resulting executable should reside in /build/release-default/bin/ or build/release-default-x64/bin/ folders, respectively.
+Once compiled without errors the resulting executable should reside in `build/experimental/release-default-x64/bin/` for the default Linux x64 build.
 Before starting ADCH++ you should move the binaries and recommended to copy the default config files and scripts to folders with appropriate read/write/execute rights. You can find the default xml config files in the /etc folder of the source code tree.
 The Lua scripts that implement most hub features can be found in the plugins/Script/examples folder.
 
@@ -99,12 +87,11 @@ The following example sets up a scenario when you want to run the binary in the 
 [source,bat]
 cd adchpp
 scons mode=release
-mkdir release-default/bin/config
-mkdir release-default/bin/scripts
-cp -rf plugins/Script/examples build/release-default/bin/scripts
-cp -rf etc/ build/release-default/bin/config
-cd build/release-default/bin/
-/.adchppd -c ./config
+cd build/experimental/release-default-x64/bin/
+mkdir -p config scripts
+cp -r ../../../../plugins/Script/examples/. scripts/
+cp -r ../../../../etc/. config/
+./adchppd -c ./config
 ---------------------------------------------------------------------
 
 For troubleshooting it can be a great help if you compile ADCH++ in debug mode. You can do so by issuing:

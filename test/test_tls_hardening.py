@@ -31,7 +31,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BIN = ROOT / "build" / "release-mingw-x64" / "bin"
+DEFAULT_BIN = ROOT / "build" / "experimental" / "release-mingw-x64" / "bin"
 BIN = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_BIN
 HUB = BIN / ("adchppd.exe" if os.name == "nt" else "adchppd")
 OPENSSL = shutil.which("openssl")

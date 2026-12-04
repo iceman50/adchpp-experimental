@@ -11,7 +11,7 @@
 #include <adchpp/Plugin.h>
 #include <adchpp/Signal.h>
 
-#include <boost/asio/ip/address.hpp>
+#include <asio/ip/address.hpp>
 
 #include <chrono>
 
@@ -64,7 +64,7 @@ private:
 
 	static bool clientProtocol(const Entity& entity, bool& v6, std::string* normalizedAddress = 0);
 	static bool secondaryIntentValid(const std::string& value, bool v6);
-	static bool validationEndpointUsable(const boost::asio::ip::address& address, bool v6);
+	static bool validationEndpointUsable(const asio::ip::address& address, bool v6);
 	static bool validationAddressValid(const std::string& value);
 	static bool tokenValid(const std::string& value);
 	static bool portValid(const std::string& value);

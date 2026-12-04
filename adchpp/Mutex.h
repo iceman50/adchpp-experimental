@@ -34,7 +34,7 @@ private:
 };
 
 #if defined(_WIN32)
-class RecursiveMutex : private boost::noncopyable {
+class RecursiveMutex : private NonCopyable {
 public:
 	RecursiveMutex() { InitializeCriticalSection(&cs); }
 	~RecursiveMutex() { DeleteCriticalSection(&cs); }
@@ -47,7 +47,7 @@ private:
 	CRITICAL_SECTION cs;
 };
 
-class FastMutex : private boost::noncopyable {
+class FastMutex : private NonCopyable {
 public:
 	FastMutex() : val(0) { }
 	~FastMutex() { }
@@ -62,7 +62,7 @@ private:
 
 #elif defined(HAVE_PTHREAD)
 
-class RecursiveMutex : private boost::noncopyable {
+class RecursiveMutex : private NonCopyable {
 public:
 	RecursiveMutex() throw() {
 		pthread_mutexattr_t attr;
@@ -80,7 +80,7 @@ private:
 	pthread_mutex_t mtx;
 };
 
-class FastMutex : private boost::noncopyable {
+class FastMutex : private NonCopyable {
 public:
 	FastMutex() throw() {
 		pthread_mutexattr_t attr;

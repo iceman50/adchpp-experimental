@@ -6,11 +6,12 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import APP_TITLE, __version__
 from .model import run_model_self_test
 
 
 def _arguments(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="ADCH++ cross-platform configuration manager")
+    parser = argparse.ArgumentParser(description=APP_TITLE)
     parser.add_argument(
         "-c",
         "--config",
@@ -49,6 +50,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv if argv is None else [sys.argv[0], *argv])
     QApplication.setApplicationName("ADCH++ Configuration Manager")
     QApplication.setOrganizationName("ADCH++")
+    QApplication.setApplicationDisplayName(APP_TITLE)
+    QApplication.setApplicationVersion(__version__)
     window = ConfigWindow(options.config.resolve(strict=False))
     window.show()
     return app.exec()

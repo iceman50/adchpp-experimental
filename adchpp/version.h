@@ -26,6 +26,6 @@ namespace adchpp {
 }
 
 // This should be updated whenever the plugin API changes
-#define PLUGINVERSION 1
+#define PLUGINVERSION 2
 
 #endif // VERSION_H

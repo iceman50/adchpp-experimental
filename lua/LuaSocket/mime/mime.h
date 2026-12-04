@@ -23,7 +23,11 @@
 * This macro prefixes all exported API functions
 \*-------------------------------------------------------------------------*/
 #ifndef MIME_API
+#if defined(__GNUC__) && !defined(_WIN32)
+#define MIME_API extern __attribute__((visibility("default")))
+#else
 #define MIME_API extern
+#endif
 #endif
 
 MIME_API int luaopen_mime_core(lua_State *L);

@@ -26,7 +26,7 @@ using namespace std;
 
 namespace adchpp {
 
-int Text::utf8ToWc(const char* str, wchar_t& c) {
+static int decodeUtf8(const char* str, char32_t& c) {
 	const auto c0 = static_cast<uint8_t>(str[0]);
 	const auto bytes = 2 + !!(c0 & 0x20) + ((c0 & 0x30) == 0x30);
 
@@ -48,7 +48,8 @@ int Text::utf8ToWc(const char* str, wchar_t& c) {
 		}
 
 		// Invalid UTF-8 code points
-		if (c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) {
+		static constexpr char32_t minimum[] = {0, 0, 0x80, 0x800, 0x10000};
+		if (c < minimum[bytes] || c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) {
 			// "REPLACEMENT CHARACTER": used to replace an incoming character
 			// whose value is unknown or unrepresentable in Unicode
 			c = 0xfffd;
@@ -65,12 +66,12 @@ int Text::utf8ToWc(const char* str, wchar_t& c) {
 	dcassert(0);
 }
 
-void Text::wcToUtf8(wchar_t c, string& str) {
+static void appendUtf8(char32_t c, string& str) {
 	// https://tools.ietf.org/html/rfc3629#section-3
 	if(c > 0x10ffff || (c >= 0xd800 && c <= 0xdfff)) {
 		// Invalid UTF-8 code point
 		// REPLACEMENT CHARACTER: https://www.fileformat.info/info/unicode/char/0fffd/index.htm
-		wcToUtf8(0xfffd, str);
+		appendUtf8(0xfffd, str);
 	} else if(c >= 0x10000) {
 		str += (char)(0x80 | 0x40 | 0x20 | 0x10 | (c >> 18));
 		str += (char)(0x80 | ((c >> 12) & 0x3f));
@@ -143,7 +144,13 @@ const string& Text::wideToUtf8(const wstring& str, string& tgt) throw() {
 	string::size_type n = str.length();
 	tgt.clear();
 	for(string::size_type i = 0; i < n; ++i) {
-		wcToUtf8(str[i], tgt);
+		char32_t c = str[i];
+		if constexpr(sizeof(wchar_t) == 2) {
+			if(c >= 0xd800 && c <= 0xdbff && i + 1 < n && str[i + 1] >= 0xdc00 && str[i + 1] <= 0xdfff) {
+				c = 0x10000 + ((c - 0xd800) << 10) + (str[++i] - 0xdc00);
+			}
+		}
+		appendUtf8(c, tgt);
 	}
 	return tgt;
 }
@@ -182,8 +189,8 @@ const string& Text::wideToAcp(const wstring& str, string& tmp) throw() {
 bool Text::validateUtf8(const string& str) throw() {
 	string::size_type i = 0;
 	while(i < str.length()) {
-		wchar_t dummy = 0;
-		int j = utf8ToWc(&str[i], dummy);
+		char32_t dummy = 0;
+		int j = decodeUtf8(&str[i], dummy);
 		if(j < 0)
 			return false;
 		i += j;
@@ -200,14 +207,21 @@ const wstring& Text::utf8ToWide(const string& str, wstring& tgt) throw() {
 	tgt.reserve(str.length());
 	string::size_type n = str.length();
 	for(string::size_type i = 0; i < n; ) {
-		wchar_t c = 0;
-		int x = utf8ToWc(str.c_str() + i, c);
+		char32_t c = 0;
+		int x = decodeUtf8(str.c_str() + i, c);
 		if(x < 0) {
 			tgt += '_';
 			i += abs(x);
 		} else {
 			i += x;
-			tgt += c;
+			if constexpr(sizeof(wchar_t) == 2) {
+				if(c >= 0x10000) {
+					c -= 0x10000;
+					tgt += static_cast<wchar_t>(0xd800 + (c >> 10));
+					c = 0xdc00 + (c & 0x3ff);
+				}
+			}
+			tgt += static_cast<wchar_t>(c);
 		}
 	}
 	return tgt;

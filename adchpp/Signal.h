@@ -21,7 +21,7 @@
 
 namespace adchpp {
 
-struct Connection : private boost::noncopyable {
+struct Connection : private NonCopyable {
 public:
 	Connection() { }
 	virtual ~Connection() { }
@@ -79,7 +79,7 @@ private:
 	};
 };
 
-struct ManagedConnection : private boost::noncopyable {
+struct ManagedConnection : private NonCopyable {
 	ManagedConnection(ConnectionPtr&& conn_) : conn(move(conn_)) {
 	}
 

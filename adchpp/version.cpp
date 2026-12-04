@@ -30,7 +30,7 @@
 
 // don't forget to also update the .rc file of adchppd!
 #define APPNAME "ADCH++ Experimental"
-#define VERSIONSTRING "3.1.1 (r\"" xstrver(ADCHPP_REVISION) "\")"
+#define VERSIONSTRING "3.1.1-experimental (revision " xstrver(ADCHPP_REVISION) ")"
 #define VERSIONFLOAT 3.11
 
 #ifndef NDEBUG

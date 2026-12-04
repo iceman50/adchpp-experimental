@@ -27,13 +27,9 @@ namespace adchpp {
 
 using namespace std;
 
-using namespace boost::asio;
 
 ManagedSocket::ManagedSocket(SocketManager &sm, const AsyncStreamPtr &sock_) :
 	sock(sock_),
-	overflow(time::not_a_date_time),
-	disc(time::not_a_date_time),
-	lastWrite(time::not_a_date_time),
 	sm(sm)
 { }
 
@@ -63,11 +59,11 @@ void ManagedSocket::write(const BufferPtr& buf, bool lowPrio /* = false */) thro
 	if(sm.getMaxBufferSize() > 0 && queued + buf->size() > sm.getMaxBufferSize()) {
 		if(lowPrio) {
 			return;
-		} else if(!overflow.is_not_a_date_time() && overflow + time::millisec(sm.getOverflowTimeout()) < time::now()) {
+		} else if(overflow.has_value() && *overflow + std::chrono::milliseconds(sm.getOverflowTimeout()) < time::SteadyClock::now()) {
 			disconnect(Util::REASON_WRITE_OVERFLOW);
 			return;
 		} else {
-			overflow = time::now();
+			overflow = time::SteadyClock::now();
 		}
 	}
 
@@ -87,14 +83,14 @@ struct Keeper {
 	Keeper(const ManagedSocketPtr& ms_) : ms(ms_) { }
 	ManagedSocketPtr ms;
 
-	void operator()(const boost::system::error_code& ec, size_t bytes) { }
+	void operator()(const std::error_code& ec, size_t bytes) { }
 };
 
-template<void (ManagedSocket::*F)(const boost::system::error_code&, size_t)>
+template<void (ManagedSocket::*F)(const std::error_code&, size_t)>
 struct Handler : Keeper {
 	Handler(const ManagedSocketPtr& ms) : Keeper(ms) { }
 
-	void operator()(const boost::system::error_code& ec, size_t bytes) {
+	void operator()(const std::error_code& ec, size_t bytes) {
 		(ms.get()->*F)(ec, bytes);
 	}
 };
@@ -110,16 +106,16 @@ struct Disconnector {
 void ManagedSocket::prepareWrite() throw() {
 	if(!writing()) {	// Not writing
 		if(!outBuf.empty()) {
-			lastWrite = time::now();
+			lastWrite = time::SteadyClock::now();
 			sock->write(outBuf, Handler<&ManagedSocket::completeWrite>(shared_from_this()));
 		}
-	} else if(time::now() > lastWrite + time::seconds(60)) {
+	} else if(time::SteadyClock::now() > *lastWrite + std::chrono::seconds(60)) {
 		disconnect(Util::REASON_WRITE_TIMEOUT);
 	}
 }
 
-void ManagedSocket::completeWrite(const boost::system::error_code& ec, size_t bytes) throw() {
-	lastWrite = time::not_a_date_time;
+void ManagedSocket::completeWrite(const std::error_code& ec, size_t bytes) throw() {
+	lastWrite.reset();
 
 	if(!ec) {
 		sm.getStats().sendBytes += bytes;
@@ -136,10 +132,10 @@ void ManagedSocket::completeWrite(const boost::system::error_code& ec, size_t by
 			}
 		}
 
-		if(!overflow.is_not_a_date_time()) {
+		if(overflow.has_value()) {
 			size_t left = getQueuedBytes();
 			if(left < sm.getMaxBufferSize()) {
-				overflow = time::not_a_date_time;
+				overflow.reset();
 			}
 		}
 
@@ -158,7 +154,7 @@ void ManagedSocket::prepareRead() throw() {
 	sock->prepareRead(BufferPtr(), Handler<&ManagedSocket::prepareRead2>(shared_from_this()));
 }
 
-void ManagedSocket::prepareRead2(const boost::system::error_code& ec, size_t) throw() {
+void ManagedSocket::prepareRead2(const std::error_code& ec, size_t) throw() {
 	if(!ec) {
 		// ADC commands are typically small - using a small buffer
 		// helps with fairness
@@ -178,7 +174,7 @@ void ManagedSocket::prepareRead2(const boost::system::error_code& ec, size_t) th
 	}
 }
 
-void ManagedSocket::completeRead(const boost::system::error_code& ec, size_t bytes) throw() {
+void ManagedSocket::completeRead(const std::error_code& ec, size_t bytes) throw() {
 	if(!ec) {
 		try {
 			sm.getStats().recvBytes += bytes;
@@ -192,7 +188,7 @@ void ManagedSocket::completeRead(const boost::system::error_code& ec, size_t byt
 
 			inBuf.reset();
 			prepareRead();
-		} catch(const boost::system::system_error& e) {
+		} catch(const std::system_error& e) {
 			fail(Util::REASON_SOCKET_ERROR, e.code().message());
 		}
 	} else {
@@ -201,7 +197,7 @@ void ManagedSocket::completeRead(const boost::system::error_code& ec, size_t byt
 	}
 }
 
-void ManagedSocket::completeAccept(const boost::system::error_code& ec) throw() {
+void ManagedSocket::completeAccept(const std::error_code& ec) throw() {
 	if(!ec) {
 		if(connectedHandler)
 			connectedHandler();
@@ -213,7 +209,7 @@ void ManagedSocket::completeAccept(const boost::system::error_code& ec) throw() 
 	}
 }
 
-void ManagedSocket::completeInit(const boost::system::error_code& ec) throw() {
+void ManagedSocket::completeInit(const std::error_code& ec) throw() {
 	if(!ec) {
 		ready();
 	} else {
@@ -267,7 +263,7 @@ void ManagedSocket::disconnect(Util::Reason reason, const std::string &info) thr
 
 	const auto timeout = sm.getDisconnectTimeout();
 
-	disc = time::now() + time::millisec(timeout);
+	disconnectStarted = true;
 
 	sm.addJob(Reporter(shared_from_this(), &ManagedSocket::fail, reason, info));
 
@@ -278,10 +274,10 @@ void ManagedSocket::disconnect(Util::Reason reason, const std::string &info) thr
 }
 
 bool ManagedSocket::disconnecting() const {
-	return !disc.is_not_a_date_time();
+	return disconnectStarted;
 }
 
 bool ManagedSocket::writing() const {
-	return !lastWrite.is_not_a_date_time();
+	return lastWrite.has_value();
 }
 }

@@ -28,13 +28,17 @@
 #include "Core.h"
 
 #ifdef HAVE_OPENSSL
-#include <boost/asio/ssl.hpp>
+#include <asio/ssl.hpp>
 #include <openssl/err.h>
 #endif
 
-#include <boost/date_time/posix_time/time_parsers.hpp>
-#include <boost/asio/ip/tcp.hpp>
-#include <boost/asio/ip/v6_only.hpp>
+#include <asio/post.hpp>
+#include <charconv>
+#include <limits>
+#include <string_view>
+#include <type_traits>
+#include <asio/ip/tcp.hpp>
+#include <asio/ip/v6_only.hpp>
 
 #include <set>
 
@@ -42,12 +46,147 @@ namespace adchpp {
 
 using namespace std;
 using namespace std::placeholders;
-using namespace boost::asio;
-using boost::system::error_code;
-using boost::system::system_error;
+using namespace asio;
+
+
+// Keep plugin callbacks in the queue, so shutdown releases them while their
+// code and (for scripts) their Lua state are still loaded. Asio handlers carry
+// only IDs and may be destroyed later by io_context.
+struct SocketManager::JobQueue : enable_shared_from_this<JobQueue> {
+	using Timer = asio::steady_timer;
+	using Duration = Timer::duration;
+
+	struct Job {
+		Callback callback;
+		unique_ptr<Timer> timer;
+		Duration interval;
+		const void* owner;
+	};
+
+	explicit JobQueue(io_context& io) : io(io) { }
+
+	void post(const Callback& callback, const void* owner = nullptr) {
+		FastMutex::Lock lock(mutex);
+		if(stopped) return;
+		const auto id = ++nextId;
+		pending.emplace(id, Job{callback, nullptr, Duration::zero(), owner});
+		try {
+			asio::post(io, [this, id] { run(id); });
+		} catch(...) {
+			pending.erase(id);
+			throw;
+		}
+	}
+
+	void run(uint64_t id) {
+		Callback callback;
+		{
+			FastMutex::Lock lock(mutex);
+			auto found = pending.find(id);
+			if(found == pending.end()) return;
+			callback = std::move(found->second.callback);
+			pending.erase(found);
+		}
+		callback();
+	}
+
+	template<typename InputDuration>
+	Callback schedule(InputDuration input, bool repeat, const Callback& callback, const void* owner) {
+		if constexpr (ratio_greater_v<typename InputDuration::period, Duration::period>) {
+			if(input > std::chrono::duration_cast<InputDuration>(Duration::max()) ||
+				input < std::chrono::duration_cast<InputDuration>(Duration::min()))
+				throw out_of_range("Timer duration is too large");
+		}
+		const auto delay = std::chrono::duration_cast<Duration>(input);
+		FastMutex::Lock lock(mutex);
+		if(stopped) return [] {};
+		const auto id = ++nextId;
+		auto timer = make_unique<Timer>(io, delay);
+		auto found = pending.emplace(id, Job{callback, std::move(timer), repeat ? delay : Duration::zero(), owner}).first;
+		try {
+			wait(id, *found->second.timer);
+		} catch(...) {
+			pending.erase(found);
+			throw;
+		}
+		return [queue = weak_from_this(), id] {
+			if(auto jobs = queue.lock()) jobs->cancel(id);
+		};
+	}
+
+	void wait(uint64_t id, Timer& timer) {
+		timer.async_wait([this, id](const error_code& ec) {
+			if(ec) return;
+			Callback callback;
+			const void* owner;
+			{
+				FastMutex::Lock lock(mutex);
+				auto found = pending.find(id);
+				if(found == pending.end()) return;
+				auto& job = found->second;
+				owner = job.owner;
+				if(job.interval == Duration::zero()) {
+					callback = std::move(job.callback);
+					pending.erase(found);
+				} else {
+					callback = job.callback;
+					const auto expiry = job.timer->expiry();
+					if(job.interval > Duration::zero() && expiry > Timer::time_point::max() - job.interval)
+						job.timer->expires_at(Timer::time_point::max());
+					else if(job.interval < Duration::zero() && expiry < Timer::time_point::min() - job.interval)
+						job.timer->expires_at(Timer::time_point::min());
+					else
+						job.timer->expires_at(expiry + job.interval);
+					wait(id, *job.timer);
+				}
+			}
+			post(callback, owner);
+		});
+	}
+
+	void cancel(uint64_t id) {
+		// Destroy callbacks outside the lock; their destructors can run plugin code.
+		decltype(pending)::node_type removed;
+		{
+			FastMutex::Lock lock(mutex);
+			removed = pending.extract(id);
+		}
+	}
+
+	void cancelOwner(const void* owner) {
+		if(!owner) return;
+		vector<decltype(pending)::node_type> removed;
+		FastMutex::Lock lock(mutex);
+		for(auto it = pending.begin(); it != pending.end();) {
+			if(it->second.owner == owner) removed.push_back(pending.extract(it++));
+			else ++it;
+		}
+	}
+
+	void stop() {
+		decltype(pending) removed;
+		{
+			FastMutex::Lock lock(mutex);
+			stopped = true;
+			pending.swap(removed);
+		}
+	}
+
+	void start() {
+		FastMutex::Lock lock(mutex);
+		stopped = false;
+	}
+
+	io_context& io;
+	FastMutex mutex;
+	uint64_t nextId = 0;
+	bool stopped = false;
+	unordered_map<uint64_t, Job> pending;
+};
 
 SocketManager::SocketManager(Core &core) :
 core(core),
+jobs(make_shared<JobQueue>(io)),
 prepared(false),
 bufferSize(1024),
 maxBufferSize(16 * 1024),
@@ -88,7 +227,13 @@ public:
 		if(buf) {
 			sock.async_read_some(buffer(buf->data(), buf->size()), handler);
 		} else {
-			sock.async_read_some(null_buffers(), handler);
+			if constexpr (std::is_same_v<T, ip::tcp::socket>) {
+				sock.async_wait(socket_base::wait_read, [handler](const error_code& ec) { handler(ec, 0); });
+			} else {
+				// The TLS engine may already hold decrypted bytes even when the
+				// underlying socket is idle. Start the buffered TLS read directly.
+				asio::post(sock.get_executor(), [handler] { handler({}, 0); });
+			}
 		}
 	}
 
@@ -130,7 +275,7 @@ class SimpleSocketStream : public SocketStream<ip::tcp::socket> {
 	};
 
 public:
-	SimpleSocketStream(boost::asio::io_service& x) : Stream(x) { }
+	SimpleSocketStream(asio::io_context& x) : Stream(x) { }
 
 	virtual void init(const InitHandler& postInit) {
 		postInit(error_code());
@@ -138,7 +283,7 @@ public:
 
 	virtual void shutdown(const Handler& handler) {
 		sock.shutdown(ip::tcp::socket::shutdown_send);
-		sock.get_io_service().post(ShutdownHandler(handler));
+		asio::post(sock.get_executor(), ShutdownHandler(handler));
 	}
 
 	virtual void close() {
@@ -162,7 +307,7 @@ class TLSSocketStream : public SocketStream<ssl::stream<ip::tcp::socket> > {
 	};
 
 public:
-	TLSSocketStream(io_service& x, ssl::context& y, SocketManager& manager_) : Stream(x, y), manager(manager_) { }
+	TLSSocketStream(io_context& x, ssl::context& y, SocketManager& manager_) : Stream(x, y), manager(manager_) { }
 
 	virtual void init(const InitHandler& postInit) {
 		sock.async_handshake(ssl::stream_base::server, std::bind(&TLSSocketStream::handleHandshake,
@@ -207,7 +352,7 @@ static string formatEndpoint(const ip::tcp::endpoint& ep) {
 		+ Util::toString(ep.port());
 }
 
-class SocketFactory : public enable_shared_from_this<SocketFactory>, boost::noncopyable {
+class SocketFactory : public enable_shared_from_this<SocketFactory>, NonCopyable {
 public:
 	SocketFactory(SocketManager& sm, const SocketManager::IncomingHandler& handler_, const ServerInfoPtr& info_, const ip::tcp::endpoint& endpoint) :
 		sm(sm),
@@ -224,7 +369,7 @@ public:
 		if(::setsockopt(acceptor.native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
 			reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) == SOCKET_ERROR)
 		{
-			throw system_error(error_code(::WSAGetLastError(), boost::asio::error::get_system_category()));
+			throw system_error(error_code(::WSAGetLastError(), std::system_category()));
 		}
 #else
 		acceptor.set_option(socket_base::reuse_address(true));
@@ -234,13 +379,12 @@ public:
 		}
 
 		acceptor.bind(endpoint);
-		acceptor.listen(socket_base::max_connections);
+		acceptor.listen(socket_base::max_listen_connections);
 
 #ifdef HAVE_OPENSSL
 		if(info->secure()) {
-		    context.reset(new ssl::context(ssl::context::sslv23_server));
+		    context.reset(new ssl::context(ssl::context::tls_server));
 		    context->set_options(ssl::context::no_sslv2 | ssl::context::no_sslv3 | ssl::context::single_dh_use);
-		    //context->set_password_callback(boost::bind(&server::get_password, this));
 		    context->use_certificate_chain_file(info->TLSParams.cert);
 		    context->use_private_key_file(info->TLSParams.pkey, ssl::context::pem);
 		    if (!info->TLSParams.dh.empty()) {
@@ -280,7 +424,7 @@ public:
 	}
 
 	void prepareAccept() {
-		if(!sm.work.get()) {
+		if(!sm.work) {
 			return;
 		}
 
@@ -300,6 +444,9 @@ public:
 	}
 
 	void handleAccept(const error_code& ec, const ManagedSocketPtr& socket) {
+		if(!acceptor.is_open()) {
+			return;
+		}
 		if(!ec) {
 			socket->sock->setOptions(sm.getBufferSize());
 			socket->setIp(socket->sock->getIp());
@@ -339,7 +486,8 @@ void SocketManager::prepare() {
 	LOG(SocketManager::className, "Starting");
 
 	prepared = true;
-	work.reset(new io_service::work(io));
+	work.emplace(io.get_executor());
+	jobs->start();
 	activeListeners.clear();
 	set<string> endpoints;
 
@@ -360,17 +508,17 @@ void SocketManager::prepare() {
 		}
 
 		for(vector<BindRequest>::const_iterator request = requests.begin(); request != requests.end(); ++request) {
-			tcp::resolver::iterator local;
+			tcp::resolver::results_type local;
 			try {
 				tcp::resolver r(io);
-				const tcp::resolver::query::flags flags = tcp::resolver::query::address_configured |
-					tcp::resolver::query::passive;
+				const tcp::resolver::flags flags = tcp::resolver::address_configured |
+					tcp::resolver::passive;
 				if(request->second == 4) {
-					local = r.resolve(tcp::resolver::query(tcp::v4(), request->first, si->port, flags));
+					local = r.resolve(tcp::v4(), request->first, si->port, flags);
 				} else if(request->second == 6) {
-					local = r.resolve(tcp::resolver::query(tcp::v6(), request->first, si->port, flags));
+					local = r.resolve(tcp::v6(), request->first, si->port, flags);
 				} else {
-					local = r.resolve(tcp::resolver::query(request->first, si->port, flags));
+					local = r.resolve(request->first, si->port, flags);
 				}
 			} catch(const std::exception& e) {
 				const string bindAddress = request->first.empty() ? "<all interfaces>" : request->first;
@@ -379,20 +527,21 @@ void SocketManager::prepare() {
 				continue;
 			}
 
-			for(tcp::resolver::iterator endpoint = local; endpoint != tcp::resolver::iterator(); ++endpoint) {
-				const string formatted = formatEndpoint(*endpoint);
+			for(const auto& entry : local) {
+				const auto endpoint = entry.endpoint();
+				const string formatted = formatEndpoint(endpoint);
 				if(endpoints.find(formatted) != endpoints.end()) {
 					LOG(SocketManager::className, "Skipping duplicate listener " + formatted);
 					continue;
 				}
 
 				try {
-					auto factory = make_shared<SocketFactory>(*this, incomingHandler, si, *endpoint);
+					auto factory = make_shared<SocketFactory>(*this, incomingHandler, si, endpoint);
 					factory->prepareAccept();
 					factories.push_back(factory);
 					endpoints.insert(formatted);
-					const bool v6 = endpoint->endpoint().address().is_v6();
-					activeListeners.push_back(ActiveListener(Util::toString(endpoint->endpoint().port()),
+					const bool v6 = endpoint.address().is_v6();
+					activeListeners.push_back(ActiveListener(Util::toString(endpoint.port()),
 						v6, si->secure(), v6 ? si->address6 : si->address4));
 				} catch(const std::exception& e) {
 					LOG(SocketManager::className, "Unable to bind listener " + formatted + ": " + e.what());
@@ -434,7 +583,8 @@ int SocketManager::run() {
 
 	io.run();
 
-	io.reset();
+	io.restart();
+	jobs->start();
 
 	return 0;
 }
@@ -448,67 +598,60 @@ void SocketManager::closeFactories() {
 	prepared = false;
 }
 
-void SocketManager::addJob(const Callback& callback) throw() {
-	io.post(callback);
-}
-
-void SocketManager::addJob(const long msec, const Callback& callback) {
-	addJob(boost::posix_time::milliseconds(msec), callback);
-}
-
-void SocketManager::addJob(const std::string& time, const Callback& callback) {
-	addJob(boost::posix_time::duration_from_string(time), callback);
-}
-
-SocketManager::Callback SocketManager::addTimedJob(const long msec, const Callback& callback) {
-	return addTimedJob(boost::posix_time::milliseconds(msec), callback);
-}
-
-SocketManager::Callback SocketManager::addTimedJob(const std::string& time, const Callback& callback) {
-	return addTimedJob(boost::posix_time::duration_from_string(time), callback);
-}
-
-void SocketManager::addJob(const deadline_timer::duration_type& duration, const Callback& callback) {
-	setTimer(make_shared<timer_ptr::element_type>(io, duration), deadline_timer::duration_type(), new Callback(callback));
-}
-
-SocketManager::Callback SocketManager::addTimedJob(const deadline_timer::duration_type& duration, const Callback& callback) {
-	auto timer = make_shared<timer_ptr::element_type>(io, duration);
-	auto pCallback = new Callback(callback); // create a separate callback on the heap to avoid shutdown crashes
-	setTimer(timer, duration, pCallback);
-	return std::bind(&SocketManager::cancelTimer, this, timer, pCallback);
-}
-
-void SocketManager::setTimer(timer_ptr timer, const deadline_timer::duration_type& duration, Callback* callback) {
-	timer->async_wait(std::bind(&SocketManager::handleWait, this, timer, duration, std::placeholders::_1, callback));
-}
-
-void SocketManager::handleWait(timer_ptr timer, const deadline_timer::duration_type& duration, const error_code& error, Callback* callback) {
-	bool run_on = duration.ticks();
-
-	if(!error) {
-		if(run_on) {
-			// re-schedule the timer
-			timer->expires_at(timer->expires_at() + duration);
-			setTimer(timer, duration, callback);
+// The script API accepts hours, minutes, seconds and fractional seconds.
+// Legacy scripts can use any of these delimiters and up to microsecond precision.
+static std::chrono::microseconds parseDuration(string_view value) {
+	if(value.empty()) throw invalid_argument("Empty timer duration");
+	const bool negative = value.front() == '-';
+	constexpr string_view separators = "-:,.";
+	int64_t fields[4] = {};
+	for(size_t i = 0; i < 4; ++i) {
+		auto first = value.find_first_not_of(separators);
+		if(first == string_view::npos) break;
+		value.remove_prefix(first);
+		auto end = value.find_first_of(separators);
+		auto field = value.substr(0, end);
+		if(i == 3) field = field.substr(0, 6);
+		const size_t digits = field.size();
+		if(field.front() == '+') field.remove_prefix(1);
+		auto parsed = from_chars(field.data(), field.data() + field.size(), fields[i]);
+		if(parsed.ec != errc{} || parsed.ptr != field.data() + field.size())
+			throw invalid_argument("Invalid timer duration");
+		if(i == 3) {
+			for(size_t n = digits; n < 6; ++n) fields[i] *= 10;
 		}
-
-		addJob(*callback);
+		if(end == string_view::npos) break;
+		value.remove_prefix(end);
 	}
-
-	if(!run_on) {
-		// this timer was only running once, so it has no cancel function
-		delete callback;
-	}
+	if(fields[0] > numeric_limits<int>::max() || fields[1] > 65535 || fields[2] > 65535)
+		throw out_of_range("Timer duration is too large");
+	auto duration = std::chrono::hours(fields[0]) + std::chrono::minutes(fields[1]) +
+		std::chrono::seconds(fields[2]) + std::chrono::microseconds(fields[3]);
+	return negative ? -duration : duration;
 }
 
-void SocketManager::cancelTimer(timer_ptr timer, Callback* callback) {
-	if(timer.get()) {
-		error_code ec;
-		timer->cancel(ec);
-	}
+void SocketManager::addJob(const Callback& callback) throw() {
+	jobs->post(callback);
+}
 
-	delete callback;
+void SocketManager::addJob(const long msec, const Callback& callback, const void* owner) {
+	jobs->schedule(std::chrono::milliseconds(msec), false, callback, owner);
+}
+
+void SocketManager::addJob(const string& duration, const Callback& callback, const void* owner) {
+	jobs->schedule(parseDuration(duration), false, callback, owner);
+}
+
+SocketManager::Callback SocketManager::addTimedJob(const long msec, const Callback& callback, const void* owner) {
+	return jobs->schedule(std::chrono::milliseconds(msec), true, callback, owner);
+}
+
+SocketManager::Callback SocketManager::addTimedJob(const string& duration, const Callback& callback, const void* owner) {
+	return jobs->schedule(parseDuration(duration), true, callback, owner);
+}
+
+void SocketManager::cancelJobs(const void* owner) {
+	jobs->cancelOwner(owner);
 }
 
 void SocketManager::recordTlsHandshake(const std::string& version, const std::string& group) {
@@ -551,9 +694,14 @@ void SocketManager::logTlsSummary() {
 
 void SocketManager::shutdown() {
 	logTlsSummary();
+	{
+		FastMutex::Lock lock(tlsMutex);
+		tlsSummaryScheduled = false;
+	}
 	closeFactories();
 
 	work.reset();
+	jobs->stop();
 	io.stop();
 }
 

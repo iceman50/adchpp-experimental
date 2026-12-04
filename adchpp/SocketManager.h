@@ -28,8 +28,10 @@
 
 #include <map>
 
-#include <boost/asio/io_service.hpp>
-#include <boost/asio/deadline_timer.hpp>
+#include <asio/io_context.hpp>
+#include <asio/executor_work_guard.hpp>
+#include <asio/steady_timer.hpp>
+#include <optional>
 
 namespace adchpp {
 
@@ -53,21 +55,24 @@ public:
 	/** execute a function after the specified amount of time
 	* @param msec milliseconds
 	*/
-	ADCHPP_DLL void addJob(const long msec, const Callback& callback);
+	ADCHPP_DLL void addJob(const long msec, const Callback& callback, const void* owner = nullptr);
 	/** execute a function after the specified amount of time
 	* @param time a string that obeys to the "[-]h[h][:mm][:ss][.fff]" format
 	*/
-	ADCHPP_DLL void addJob(const std::string& time, const Callback& callback);
+	ADCHPP_DLL void addJob(const std::string& time, const Callback& callback, const void* owner = nullptr);
 	/** execute a function at regular intervals
 	* @param msec milliseconds
 	* @return function one must call to cancel the timer (its callback will still be executed)
 	*/
-	ADCHPP_DLL Callback addTimedJob(const long msec, const Callback& callback);
+	ADCHPP_DLL Callback addTimedJob(const long msec, const Callback& callback, const void* owner = nullptr);
 	/** execute a function at regular intervals
 	* @param time a string that obeys to the "[-]h[h][:mm][:ss][.fff]" format
 	* @return function one must call to cancel the timer (its callback will still be executed)
 	*/
-	ADCHPP_DLL Callback addTimedJob(const std::string& time, const Callback& callback);
+	ADCHPP_DLL Callback addTimedJob(const std::string& time, const Callback& callback, const void* owner = nullptr);
+
+	/** On the hub thread, release all queued callbacks for this owner before unloading it. */
+	ADCHPP_DLL void cancelJobs(const void* owner);
 
 	void shutdown();
 
@@ -118,8 +123,10 @@ private:
 
 	Core &core;
 
-	boost::asio::io_service io;
-	std::unique_ptr<boost::asio::io_service::work> work;
+	asio::io_context io;
+	std::optional<asio::executor_work_guard<asio::io_context::executor_type>> work;
+	struct JobQueue;
+	shared_ptr<JobQueue> jobs;
 
 	SocketStats stats;
 
@@ -150,14 +157,6 @@ private:
 	bool tlsSummaryScheduled;
 
 	static const std::string className;
-
-	typedef shared_ptr<boost::asio::deadline_timer> timer_ptr;
-	void addJob(const boost::asio::deadline_timer::duration_type& duration, const Callback& callback);
-	Callback addTimedJob(const boost::asio::deadline_timer::duration_type& duration, const Callback& callback);
-	void setTimer(timer_ptr timer, const boost::asio::deadline_timer::duration_type& duration, Callback* callback);
-	void handleWait(timer_ptr timer, const boost::asio::deadline_timer::duration_type& duration, const boost::system::error_code& error,
-		Callback* callback);
-	void cancelTimer(timer_ptr timer, Callback* callback);
 
 	void onLoad(const SimpleXML& xml) throw();
 

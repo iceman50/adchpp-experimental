@@ -21,7 +21,11 @@
 * This macro prefixes all exported API functions
 \*-------------------------------------------------------------------------*/
 #ifndef LUASOCKET_API
+#if defined(__GNUC__) && !defined(_WIN32)
+#define LUASOCKET_API extern __attribute__((visibility("default")))
+#else
 #define LUASOCKET_API extern
+#endif
 #endif
 
 /*-------------------------------------------------------------------------*\

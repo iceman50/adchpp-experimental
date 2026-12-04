@@ -16,6 +16,8 @@
 
 #ifdef _WIN32
 #define F_SPEC __declspec(dllexport)
+#elif defined(__GNUC__)
+#define F_SPEC __attribute__((visibility("default")))
 #else
 #define F_SPEC
 #endif

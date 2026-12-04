@@ -1,6 +1,6 @@
 # vim: set filetype: py
 
-Import("dev source_path setLuaEnv")
+Import("dev source_path")
 
 targets = []
 build_path = dev.get_build_path(source_path)
@@ -264,6 +264,7 @@ if "python" in dev.env["langs"]:
         buildPyModule()
 
 if "lua" in dev.env["langs"]:
+    Import("setLuaEnv")
     buildLuaModule("luadchpp", "lua.i", False)
     if "Bloom" in dev.env["plugins"]:
         buildLuaModule("luadchppbloom", "bloom.i", True)

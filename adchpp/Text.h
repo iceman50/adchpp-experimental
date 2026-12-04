@@ -58,9 +58,6 @@ public:
 
 	ADCHPP_DLL static bool validateUtf8(const string& str) throw();
 
-private:
-	static int utf8ToWc(const char* str, wchar_t& c);
-	static void wcToUtf8(wchar_t c, string& str);
 };
 
 } // namespace dcpp

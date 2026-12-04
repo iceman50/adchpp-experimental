@@ -19,7 +19,7 @@
 #ifndef ADCHPP_ADCHPP_CONFIG_H_
 #define ADCHPP_ADCHPP_CONFIG_H_
 
-#ifdef _WIN32
+#ifdef __MINGW32__
 # include <windef.h> // for MinGW version detection
 #endif
 

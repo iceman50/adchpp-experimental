@@ -17,15 +17,15 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
-#include <boost/system/error_code.hpp>
+#include <system_error>
 #include "Buffer.h"
 
 namespace adchpp {
 
-class AsyncStream : private boost::noncopyable {
+class AsyncStream : private NonCopyable {
 public:
-	typedef std::function<void (const boost::system::error_code& ec, size_t)> Handler;
-	typedef std::function<void (const boost::system::error_code& ec)> InitHandler;
+	typedef std::function<void (const std::error_code& ec, size_t)> Handler;
+	typedef std::function<void (const std::error_code& ec)> InitHandler;
 
 	virtual size_t available() = 0;
 	virtual void init(const InitHandler& postInit) = 0;

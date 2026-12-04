@@ -2,28 +2,16 @@
 # vim: set filetype=py
 
 
-def getRevision(env):
-    """Attempt to get information about the repository, via the "hg log"
-    command. Its output is formatted via the "-T" parameter (see "hg templates"
-    for details).
-
-    :return: Version information string, or "[unknown]" on failure.
-    :rtype: str.
-    """
+def getRevision():
+    import subprocess
 
     try:
-        import subprocess
-
-        ret = subprocess.check_output(
-            'hg log -r tip -T "{node | short} - {date | isodate}"',
-            shell=True,
-            text=True,
-        )
-        if ret:
-            return ret
-    except:
-        pass
-    return "[unknown]"
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            stderr=subprocess.DEVNULL, text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
 
 
 Import("dev source_path")
@@ -63,7 +51,7 @@ if "HAVE_OPENSSL" in env["CPPDEFINES"]:
 
 for i, source in enumerate(sources):
     if source.find("version.cpp") != -1:
-        rev = ["ADCHPP_REVISION=" + getRevision(env)]
+        rev = ["ADCHPP_REVISION=" + getRevision()]
         # Prior to SCons 4.5, env["CPPDEFINES"] is a list, while
         # https://github.com/SCons/scons/commit/b28e86d47635d1ae4ae63eac603f166ec7c95221
         # changes it to a deque. Retain compatibility with both.

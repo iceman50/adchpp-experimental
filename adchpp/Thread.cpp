@@ -26,7 +26,7 @@ namespace adchpp {
 
 #ifdef _WIN32
 
-void Thread::start() throw(ThreadException) {
+void Thread::start() {
 	if(isRunning()) {
 		throw ThreadException(_T("Already running"));
 	}
@@ -49,7 +49,7 @@ void Thread::join() throw() {
 
 #else // _WIN32
 
-void Thread::start() throw(ThreadException) {
+void Thread::start() {
 	if(isRunning()) {
 		throw ThreadException(_T("Already running"));
 	}

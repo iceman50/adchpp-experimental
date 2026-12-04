@@ -19,41 +19,16 @@
 #ifndef ADCHPP_ADCHPP_SHARED_PTR_H_
 #define ADCHPP_ADCHPP_SHARED_PTR_H_
 
-#ifdef __MINGW32__
-
-/* the shared_ptr implementation provided by MinGW / GCC 4.5's libstdc++ consumes too many
-semaphores, so we prefer boost's one. see <https://gcc.gnu.org/bugzilla/show_bug.cgi?id=46455>. */
-
-// enabling this on newer GCC versions as well as handle leaks still appear when running scripts.
-/// @todo hopefully remove this someday...
-
-#define BOOST_ASIO_DISABLE_STD_SHARED_PTR 1
-
-#include <boost/shared_ptr.hpp>
-#include <boost/enable_shared_from_this.hpp>
-#include <boost/make_shared.hpp>
-
-#define SHARED_PTR_NS boost
-#define make_shared boost::make_shared
-
-#else
-
 #include <memory>
-
-#define SHARED_PTR_NS std
-#define make_shared std::make_shared
-
-#endif
 
 namespace adchpp {
 
-using SHARED_PTR_NS::shared_ptr;
-using SHARED_PTR_NS::enable_shared_from_this;
-using SHARED_PTR_NS::static_pointer_cast;
-using SHARED_PTR_NS::dynamic_pointer_cast;
+using std::shared_ptr;
+using std::enable_shared_from_this;
+using std::make_shared;
+using std::static_pointer_cast;
+using std::dynamic_pointer_cast;
 
 }
-
-#undef SHARED_PTR_NS
 
 #endif /* SHARED_PTR_H_ */

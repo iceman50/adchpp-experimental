@@ -20,8 +20,8 @@
 #include <adchpp/SocketManager.h>
 #include <adchpp/Util.h>
 
-#include <boost/asio/ip/address.hpp>
-#include <boost/asio/ip/tcp.hpp>
+#include <asio/ip/address.hpp>
+#include <asio/ip/tcp.hpp>
 
 using namespace std;
 using namespace std::placeholders;
@@ -91,23 +91,23 @@ bool HBRIManager::secondaryIntentValid(const string& value, bool v6) {
 		return false;
 	}
 	try {
-		const boost::asio::ip::address parsed = boost::asio::ip::address::from_string(value);
+		const asio::ip::address parsed = asio::ip::make_address(value);
 		if(v6) {
 			return parsed.is_v6() && !parsed.to_v6().is_v4_mapped();
 		}
 		return parsed.is_v4();
-	} catch(const boost::system::system_error&) {
+	} catch(const std::system_error&) {
 		return false;
 	}
 }
 
-bool HBRIManager::validationEndpointUsable(const boost::asio::ip::address& address, bool v6) {
+bool HBRIManager::validationEndpointUsable(const asio::ip::address& address, bool v6) {
 	if(v6) {
 		return address.is_v6() && !address.to_v6().is_v4_mapped() &&
 			!address.to_v6().is_unspecified() && !address.to_v6().is_multicast();
 	}
-	return address.is_v4() && address.to_v4() != boost::asio::ip::address_v4::any() &&
-		address.to_v4() != boost::asio::ip::address_v4::broadcast() &&
+	return address.is_v4() && address.to_v4() != asio::ip::address_v4::any() &&
+		address.to_v4() != asio::ip::address_v4::broadcast() &&
 		!address.to_v4().is_multicast();
 }
 
@@ -120,28 +120,26 @@ bool HBRIManager::resolveValidationAddress(const string& value, bool v6,
 	}
 
 	try {
-		const boost::asio::ip::address literal = boost::asio::ip::address::from_string(value);
+		const asio::ip::address literal = asio::ip::make_address(value);
 		if(!validationEndpointUsable(literal, v6)) {
 			return false;
 		}
 		resolvedAddress = literal.to_string();
 		return true;
-	} catch(const boost::system::system_error&) {
+	} catch(const std::system_error&) {
 		// A non-literal value may be a family-specific DNS name.
 	}
 
 	try {
-		boost::asio::io_service io;
-		boost::asio::ip::tcp::resolver resolver(io);
-		const boost::asio::ip::tcp::resolver::query::flags flags =
-			boost::asio::ip::tcp::resolver::query::address_configured |
-			boost::asio::ip::tcp::resolver::query::numeric_service;
-		const boost::asio::ip::tcp protocol = v6 ? boost::asio::ip::tcp::v6() :
-			boost::asio::ip::tcp::v4();
-		const boost::asio::ip::tcp::resolver::query query(protocol, value, port, flags);
-		const boost::asio::ip::tcp::resolver::iterator end;
-		for(boost::asio::ip::tcp::resolver::iterator i = resolver.resolve(query); i != end; ++i) {
-			const boost::asio::ip::address address = i->endpoint().address();
+		asio::io_context io;
+		asio::ip::tcp::resolver resolver(io);
+		const asio::ip::tcp::resolver::flags flags =
+			asio::ip::tcp::resolver::address_configured |
+			asio::ip::tcp::resolver::numeric_service;
+		const asio::ip::tcp protocol = v6 ? asio::ip::tcp::v6() :
+			asio::ip::tcp::v4();
+		for(const auto& entry : resolver.resolve(protocol, value, port, flags)) {
+			const auto address = entry.endpoint().address();
 			if(validationEndpointUsable(address, v6)) {
 				resolvedAddress = address.to_string();
 				return true;
@@ -176,7 +174,7 @@ bool HBRIManager::clientProtocol(const Entity& entity, bool& v6, string* normali
 		return false;
 	}
 	try {
-		const boost::asio::ip::address parsed = boost::asio::ip::address::from_string(client->getIp());
+		const asio::ip::address parsed = asio::ip::make_address(client->getIp());
 		if(parsed.is_v4()) {
 			v6 = false;
 			if(normalizedAddress) {
@@ -187,7 +185,7 @@ bool HBRIManager::clientProtocol(const Entity& entity, bool& v6, string* normali
 		if(parsed.is_v6() && parsed.to_v6().is_v4_mapped()) {
 			v6 = false;
 			if(normalizedAddress) {
-				*normalizedAddress = parsed.to_v6().to_v4().to_string();
+				*normalizedAddress = asio::ip::make_address_v4(asio::ip::v4_mapped, parsed.to_v6()).to_string();
 			}
 			return true;
 		}
@@ -198,7 +196,7 @@ bool HBRIManager::clientProtocol(const Entity& entity, bool& v6, string* normali
 			}
 			return true;
 		}
-	} catch(const boost::system::system_error&) {
+	} catch(const std::system_error&) {
 	}
 	return false;
 }

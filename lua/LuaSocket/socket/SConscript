@@ -8,6 +8,8 @@ env["CYGDLLPREFIX"] = ""
 
 if dev.is_win32():
     env.Append(CPPDEFINES=['LUASOCKET_API="__declspec(dllexport)"'])
+else:
+    env.Replace(RPATH=env.Literal("\\$$ORIGIN/.."))
 setLuaEnv(env)
 
 if dev.is_win32():

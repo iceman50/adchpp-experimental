@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from . import APP_TITLE
 from .model import ConfigError, ConfigModel, ListenerSettings, is_safe_plugin_name
 
 
@@ -66,7 +67,7 @@ class ConfigWindow(QMainWindow):
         self.model = ConfigModel()
         self._plugin_names: list[str] = []
         self._selected_plugin = -1
-        self.setWindowTitle("ADCH++ Configuration Manager")
+        self.setWindowTitle(APP_TITLE)
         self.resize(1280, 820)
         self.setMinimumSize(940, 640)
         self._build()
@@ -360,7 +361,7 @@ class ConfigWindow(QMainWindow):
     def _reload_directory(self) -> None:
         answer = QMessageBox.question(
             self,
-            "ADCH++ Configuration Manager",
+            APP_TITLE,
             "Discard unsaved edits and reload this configuration folder?",
         )
         if answer == QMessageBox.StandardButton.Yes:
@@ -586,7 +587,7 @@ class ConfigWindow(QMainWindow):
             return
         nick = self.model.users[row].get("nick", "this user")
         answer = QMessageBox.question(
-            self, "ADCH++ Configuration Manager", f"Remove the registration for {nick}?"
+            self, APP_TITLE, f"Remove the registration for {nick}?"
         )
         if answer != QMessageBox.StandardButton.Yes:
             return

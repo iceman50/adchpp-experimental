@@ -1,6 +1,6 @@
 import sys,os
-sys.path.append(os.path.abspath('../build/debug-default/bin/'))
-sys.path.append(os.path.abspath('../build/debug-mingw/bin/'))
+sys.path.append(os.path.abspath('../build/experimental/debug-default-x64/bin/'))
+sys.path.append(os.path.abspath('../build/experimental/debug-mingw-x64/bin/'))
 
 import pyadchpp as a
 

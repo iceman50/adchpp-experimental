@@ -56,7 +56,7 @@ static int traceback (lua_State *L) {
 	return 1;
 }
 
-class RegistryItem : private boost::noncopyable {
+class RegistryItem : private adchpp::NonCopyable {
 public:
 	RegistryItem(lua_State* L_) : L(L_), index(luaL_ref(L, LUA_REGISTRYINDEX)) {
 	}

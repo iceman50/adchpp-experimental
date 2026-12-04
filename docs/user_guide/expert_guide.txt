@@ -750,7 +750,8 @@ TIP: In case of other scripts, it's best to report the errors to their respectiv
 
 ADCH++ should build fine on wide variety of systems. These are the minimum versions of tools required to compile:
     
-	* C++11 compiler: One of: GCC 4.9 or later (MinGW for Windows - links below) / Microsoft Visual C++ 14 (Visual Studio 2015) or later / Clang 3.3 or later
+    * A C++17 compiler and standard library (GCC, Clang or MSVC)
+    * Standalone Asio headers (reference version 1.30.2). Use `asio_include` if they are outside the compiler include path.
     * Python 3.6.x or later https://www.python.org
     * SCons 4.0.0 or later https://scons.org
     * SWIG 2.0.12 or later https://www.swig.org 
@@ -795,7 +796,7 @@ Clang, follow the above instructions for Clang configuration as well.
 * Type "scons" to create a debug build. "scons mode=release" will create a
   release build (see examples below).
 
-GCC and Clang builds explicitly use strict ISO C++11 mode (`-std=c++11`). MSVC has no C++11-specific `/std` switch, so supported MSVC releases use their default language mode.
+Experimental builds use C++17 (`-std=c++17` or `/std:c++17`).
 
 TIP: For Linux see the detailed howto created for users on how to build ADCH++ on modern Linux systems; look up the "Installing on Linux" part of the Basic User Guide.
 

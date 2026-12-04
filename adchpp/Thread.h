@@ -33,11 +33,11 @@ namespace adchpp {
 
 STANDARD_EXCEPTION(ThreadException);
 
-class Thread : private boost::noncopyable
+class Thread : private NonCopyable
 {
 public:
 
-	ADCHPP_DLL void start() throw(ThreadException);
+	ADCHPP_DLL void start();
 	ADCHPP_DLL void join() throw();
 
 #ifdef _WIN32

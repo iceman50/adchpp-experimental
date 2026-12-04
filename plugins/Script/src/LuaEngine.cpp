@@ -22,6 +22,7 @@
 #include "LuaScript.h"
 
 #include <adchpp/PluginManager.h>
+#include <adchpp/SocketManager.h>
 #include <adchpp/File.h>
 #include <adchpp/Util.h>
 #include <adchpp/Core.h>
@@ -77,8 +78,10 @@ LuaEngine::~LuaEngine() {
 	while((it = scripts.rbegin()) != scripts.rend())
 		unloadScript(*it, true);
 
-	if(l)
+	if(l) {
+		core.getSocketManager().cancelJobs(lua_topointer(l, LUA_REGISTRYINDEX));
 		lua_close(l);
+	}
 }
 
 /// @todo lambda

@@ -1,7 +1,7 @@
 #!/usr/bin/python
 import sys
 
-sys.path.append('../build/debug-default/bin')
+sys.path.append('../build/experimental/debug-default-x64/bin')
 
 CLIENTS = 100
 MESSAGES = 100

@@ -28,10 +28,13 @@
 #include "Encoder.h"
 #include "version.h"
 
-#include <boost/asio/ip/address.hpp>
-#include <boost/asio/ip/address_v4.hpp>
-#include <boost/asio/ip/address_v6.hpp>
-#include <boost/locale.hpp>
+#include <asio/ip/address.hpp>
+#include <asio/ip/address_v4.hpp>
+#include <asio/ip/address_v6.hpp>
+#include "Text.h"
+
+#include <cstdlib>
+#include <locale>
 
 namespace adchpp {
 
@@ -151,7 +154,7 @@ uint32_t ClientManager::makeSID() {
 void ClientManager::onConnected(Client& c) throw() {
 	dcdebug("%s connected\n", AdcCommand::fromSID(c.getSID()).c_str());
 	// First let's check if any clients have passed the login timeout...
-	auto timeout = time::now() - time::millisec(getLogTimeout());
+	auto timeout = time::SteadyClock::now() - std::chrono::milliseconds(getLogTimeout());
 
 	while(!logins.empty() && (timeout > logins.front().second)) {
 		Client* cc = logins.front().first;
@@ -161,7 +164,7 @@ void ClientManager::onConnected(Client& c) throw() {
 		logins.pop_front();
 	}
 
-	logins.push_back(make_pair(&c, time::now()));
+	logins.push_back(make_pair(&c, time::SteadyClock::now()));
 
 	signalConnected_(c);
 }
@@ -302,7 +305,7 @@ bool ClientManager::verifyHashedPassword(Entity& c, const ByteVector& hashedPass
 bool ClientManager::verifyOverflow(Entity& c) {
 	size_t overflowing = 0;
 	for(EntityIter i = entities.begin(), iend = entities.end(); i != iend; ++i) {
-		if(!i->second->getOverflow().is_not_a_date_time()) {
+		if(i->second->getOverflow().has_value()) {
 			overflowing++;
 		}
 	}
@@ -340,13 +343,13 @@ bool ClientManager::verifyIp(Client& c, AdcCommand& cmd) throw() {
 	if(c.isSet(Entity::FLAG_OK_IP))
 		return true;
 
-	using namespace boost::asio::ip;
+	using namespace asio::ip;
 	
 	address remote;
 
  	try { 
-		remote = address::from_string(c.getIp());
-	} catch(const boost::system::system_error&) {
+		remote = make_address(c.getIp());
+	} catch(const std::system_error&) {
 		dcdebug("Error when reading client IP %s\n", c.getIp().c_str());
 		return false;
     }
@@ -355,13 +358,13 @@ bool ClientManager::verifyIp(Client& c, AdcCommand& cmd) throw() {
 
 	try {
 		if(remote.is_v4() || (remote.is_v6() && remote.to_v6().is_v4_mapped())) {
-			auto v4 = remote.is_v4() ? remote.to_v4() : remote.to_v6().to_v4();
+			auto v4 = remote.is_v4() ? remote.to_v4() : make_address_v4(v4_mapped, remote.to_v6());
 
 			if(cmd.getParam("I4", 0, ip)) {
 				dcdebug("%s verifying IP %s\n", AdcCommand::fromSID(c.getSID()).c_str(), ip.c_str());
-				if(ip.empty() || address_v4::from_string(ip) == address_v4::any()) {
+				if(ip.empty() || make_address_v4(ip) == address_v4::any()) {
 					cmd.delParam("I4", 0);
-				} else if(address_v4::from_string(ip) != v4 && !Util::isPrivateIp(c.getIp())) {
+				} else if(make_address_v4(ip) != v4 && !Util::isPrivateIp(c.getIp())) {
 					disconnect(c, Util::REASON_INVALID_IP, "Your IP is " + c.getIp() +
 						", reconfigure your client settings", AdcCommand::ERROR_BAD_IP, "IP" + c.getIp());
 					return false;
@@ -382,9 +385,9 @@ bool ClientManager::verifyIp(Client& c, AdcCommand& cmd) throw() {
 		} else if(remote.is_v6()) {
 			if(cmd.getParam("I6", 0, ip)) {
 				dcdebug("%s verifying IPv6 %s\n", AdcCommand::fromSID(c.getSID()).c_str(), ip.c_str());
-				if(ip.empty() || address_v6::from_string(ip) == address_v6::any()) {
+				if(ip.empty() || make_address_v6(ip) == address_v6::any()) {
 					cmd.delParam("I6", 0);
-				} else if(address_v6::from_string(ip) != remote.to_v6() && !Util::isPrivateIp(c.getIp())) {
+				} else if(make_address_v6(ip) != remote.to_v6() && !Util::isPrivateIp(c.getIp())) {
 					disconnect(c, Util::REASON_INVALID_IP, "Your IP is " + c.getIp() +
 						", reconfigure your client settings", AdcCommand::ERROR_BAD_IP, "IP" + c.getIp());
 					return false;
@@ -404,7 +407,7 @@ bool ClientManager::verifyIp(Client& c, AdcCommand& cmd) throw() {
 			cmd.delParam("I4", 0); // We can't check this so we remove it instead...fix?
 		}
 
-	} catch(const boost::system::system_error&) {
+	} catch(const std::system_error&) {
 		disconnect(c, Util::REASON_INVALID_IP, "Invalid IP " + ip + " in INF", AdcCommand::ERROR_BAD_IP, "IP" + ip);
 		return false;
     }
@@ -470,34 +473,42 @@ bool ClientManager::verifyCID(Entity& c, AdcCommand& cmd) throw() {
 }
 
 namespace {
-bool validateNickF(wchar_t c) { /// @todo lambda
-
-	// the following are explicitly allowed (isprint sometimes differs)
-	if(c >= L'\u2100' && c <= L'\u214F' /* letter-like symbols */) {
-		return false;
+std::locale nicknameLocale() {
+#ifndef _WIN32
+	// Match the POSIX backend's locale selection and fallback.
+	for(const auto key : {"LC_CTYPE", "LC_ALL", "LANG"}) {
+		const char* value = std::getenv(key);
+		if(value && *value) {
+			try {
+				return std::locale(value);
+			} catch(const std::runtime_error&) {
+				break;
+			}
+		}
 	}
+#endif
+	// The Windows backend used the classic locale's wide-character ctype.
+	return std::locale::classic();
+}
 
-	// the following are explicitly disallowed (isprint sometimes differs)
-	if(c == L'\u00AD' /* soft hyphen */) {
+bool printableNickCharacter(wchar_t c) {
+	if(c >= L'\u2100' && c <= L'\u214F') // letter-like symbols
 		return true;
-	}
+	if(c == L'\u00AD') // soft hyphen
+		return false;
 
-	static std::locale loc = boost::locale::generator().generate("");
-	return !std::isprint(c, loc);
+	static const std::locale locale = nicknameLocale();
+	return std::isprint(c, locale);
 }
 
 bool validateNick(const string& nick) {
-	if(!Util::validateCharset(nick, 33)) { // chars < 33 forbidden (including the space char)
+	if(!Util::validateCharset(nick, 33) || !Text::validateUtf8(nick)) { // chars < 33 forbidden (including the space char)
 		return false;
 	}
 
 	// avoid impersonators
-	std::wstring nickW = boost::locale::conv::utf_to_utf<wchar_t>(nick);
-	if(std::find_if(nickW.begin(), nickW.end(), validateNickF) != nickW.end()) {
-		return false;
-	}
-
-	return true;
+	const auto wide = Text::utf8ToWide(nick);
+	return std::all_of(wide.begin(), wide.end(), printableNickCharacter);
 }
 }
 
@@ -607,7 +618,7 @@ void ClientManager::removeLogins(Entity& e) throw() {
 		return;
 	}
 
-	auto i = find_if(logins.begin(), logins.end(), CompareFirst<Client*, time::ptime> (c));
+	auto i = find_if(logins.begin(), logins.end(), CompareFirst<Client*, time::SteadyClock::time_point> (c));
 	if(i != logins.end()) {
 		logins.erase(i);
 	}

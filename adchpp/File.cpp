@@ -24,7 +24,7 @@ namespace adchpp {
 
 using namespace std;
 
-string File::read(uint32_t len) throw(FileException) {
+string File::read(uint32_t len) {
 	string tmp;
 	tmp.resize(len);
 	uint32_t x = read(&tmp[0], len);
@@ -34,7 +34,7 @@ string File::read(uint32_t len) throw(FileException) {
 
 #ifdef _WIN32
 
-File::File(const string& aFileName, int access, int mode) throw(FileException) {
+File::File(const string& aFileName, int access, int mode) {
 	dcassert(access == WRITE || access == READ || access == (READ | WRITE));
 
 	int m = 0;
@@ -115,7 +115,7 @@ void File::ensureDirectory(const string& aFile) throw() {
 
 #else // _WIN32
 
-File::File(const string& aFileName, int access, int mode) throw(FileException) {
+File::File(const string& aFileName, int access, int mode) {
 	dcassert(access == WRITE || access == READ || access == (READ | WRITE));
 	
 	int m = 0;

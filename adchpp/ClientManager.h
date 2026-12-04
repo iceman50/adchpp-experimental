@@ -184,7 +184,7 @@ private:
 
 	Core &core;
 
-	std::list<std::pair<Client*, time::ptime> > logins;
+	std::list<std::pair<Client*, time::SteadyClock::time_point> > logins;
 
 	EntityMap entities;
 	typedef std::unordered_map<std::string, Entity*> NickMap;

@@ -38,7 +38,7 @@ static const string modName = "adchpp";
 #define PRINTERROR(func) fprintf(stderr, func " failed: code %lu: %s\n", GetLastError(), Util::translateError(GetLastError()).c_str())
 
 bool asService = true;
-static const TCHAR* serviceName = _T("adchpp");
+static const TCHAR* serviceName = _T("adchppd-experimental");
 static adchpp::shared_ptr<Core> core;
 static string configPath;
 
@@ -229,7 +229,7 @@ static void printUsage() {
 	const char* text =
 		"Usage: adchpp [[-c <configdir>] [-i <servicename> | -u <servicename>]] | [-v] | [-h]\n\n"
 		"-c Specify the path of the configuration directory (default: .\\config)\n"
-		"-i <service name> Install a service instance (name defaults to 'adchpp')\n"
+		"-i <service name> Install a service instance (name defaults to 'adchppd-experimental')\n"
 		"-u <service name> Uninstall a service instance\n"
 		"-v Print version number\n"
 		"-h Show this help message\n";

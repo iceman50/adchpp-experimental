@@ -211,8 +211,8 @@ size_t Entity::getQueuedBytes() const {
 	return 0;
 }
 
-time::ptime Entity::getOverflow() const {
-	return time::not_a_date_time;
+time::OptionalTimestamp Entity::getOverflow() const {
+	return std::nullopt;
 }
 
 }

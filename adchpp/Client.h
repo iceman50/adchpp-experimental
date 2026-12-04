@@ -52,7 +52,7 @@ public:
 	void setDataMode(const DataFunction& handler, int64_t aBytes) { dataHandler = handler; dataBytes = aBytes; }
 
 	virtual size_t getQueuedBytes() const { return socket->getQueuedBytes(); }
-	virtual time::ptime getOverflow() const { return socket->getOverflow(); }
+	virtual time::OptionalTimestamp getOverflow() const { return socket->getOverflow(); }
 
 private:
 	Client(ClientManager &cm, uint32_t sid_) throw();

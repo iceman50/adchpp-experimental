@@ -5,9 +5,9 @@
  PRODUCTVERSION 3,1,1,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
- FILEFLAGS 0x1L
+ FILEFLAGS 0x3L
 #else
- FILEFLAGS 0x0L
+ FILEFLAGS 0x2L
 #endif
  FILEOS 0x4L
  FILETYPE 0x1L
@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "Comments", "https://github.com/iceman50/adchpp-experimental"
             VALUE "FileDescription", "ADCH++ Experimental"
-            VALUE "FileVersion", "3, 1, 1, 0"
+            VALUE "FileVersion", "3.1.1-experimental"
             VALUE "InternalName", "ADCH++ Experimental"
             VALUE "LegalCopyright", "Copyright 2026 iceman50"
             VALUE "OriginalFilename", "adchppd.exe"
             VALUE "ProductName", "ADCH++ Experimental"
-            VALUE "ProductVersion", "3, 1, 1, 0"
+            VALUE "ProductVersion", "3.1.1-experimental"
         END
     END
     BLOCK "VarFileInfo"

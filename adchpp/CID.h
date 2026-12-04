@@ -45,7 +45,7 @@ public:
 	size_t toHash() const { static_assert(sizeof(cid) >= sizeof(cidHash), "cid too small, cidHash invalid"); return cidHash; }
 	const uint8_t* data() const { return cid; }
 
-	bool isZero() const { return std::find_if(cid, cid+SIZE, std::bind2nd(std::not_equal_to<uint8_t>(), 0)) == (cid+SIZE); }
+	bool isZero() const { return std::all_of(cid, cid + SIZE, [](uint8_t byte) { return byte == 0; }); }
 
 	static CID generate() {
 		uint8_t data[CID::SIZE];

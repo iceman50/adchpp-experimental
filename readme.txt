@@ -1,4 +1,12 @@
-= ADCH++ - A hub software for ADC
+= ADCH++ Experimental - A hub for ADC
+
+This branch migrates the hub to C++17 and standalone Asio. All binaries and
+plugins built from it are experimental. Native plugins require ABI version 2
+and must be rebuilt together with the hub. Use a separate test configuration.
+
+Install the https://github.com/chriskohlhoff/asio/releases/tag/asio-1-30-2[standalone Asio 1.30.2 headers] in your compiler include path, or pass
+`asio_include=/path/to/asio/include` to SCons. This directory contains
+`asio.hpp`. Build products are written under `build/experimental/`.
 
 == Introduction
 
@@ -16,9 +24,9 @@ must be released under a license compatible with the GPL.
 
 == Download
 
-The latest released version of ADCH++ can be downloaded from
-https://sourceforge.net/projects/adchpp[SourceForge]. The source code resides
-in the https://sourceforge.net/p/adchpp/code[Mercurial] repository.
+The upstream ADCH++ releases are available from
+https://sourceforge.net/projects/adchpp[SourceForge]. Build the experimental
+version from the `experimental/cxx17-no-boost` branch of this Git checkout.
 
 == Documentation
 

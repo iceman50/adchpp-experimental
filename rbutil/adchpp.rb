@@ -1,6 +1,6 @@
 
-$:.unshift(File.expand_path('../build/debug-default/bin/'))
-$:.unshift(File.expand_path('../build/release-default/bin/'))
+$:.unshift(File.expand_path('../build/experimental/debug-default-x64/bin/'))
+$:.unshift(File.expand_path('../build/experimental/release-default-x64/bin/'))
 
 puts "Loading module..."
 

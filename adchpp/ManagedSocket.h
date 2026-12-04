@@ -34,7 +34,7 @@ namespace adchpp {
 /**
  * An asynchronous socket managed by SocketManager.
  */
-class ManagedSocket : private boost::noncopyable, public enable_shared_from_this<ManagedSocket> {
+class ManagedSocket : private NonCopyable, public enable_shared_from_this<ManagedSocket> {
 public:
 	ManagedSocket(SocketManager &sm, const AsyncStreamPtr& sock_);
 
@@ -63,9 +63,9 @@ public:
 	typedef std::function<void(Util::Reason, const std::string &)> FailedHandler;
 	void setFailedHandler(const FailedHandler& handler) { failedHandler = handler; }
 
-	time::ptime getOverflow() { return overflow; }
+	time::OptionalTimestamp getOverflow() { return overflow; }
 
-	time::ptime getLastWrite() { return lastWrite; }
+	time::OptionalTimestamp getLastWrite() { return lastWrite; }
 
 	~ManagedSocket() throw();
 
@@ -73,14 +73,14 @@ private:
 	friend class SocketManager;
 	friend class SocketFactory;
 
-	void completeAccept(const boost::system::error_code&) throw();
-	void completeInit(const boost::system::error_code&) throw();
+	void completeAccept(const std::error_code&) throw();
+	void completeInit(const std::error_code&) throw();
 	void ready() throw();
 	void prepareWrite() throw();
-	void completeWrite(const boost::system::error_code& ec, size_t bytes) throw();
+	void completeWrite(const std::error_code& ec, size_t bytes) throw();
 	void prepareRead() throw();
-	void prepareRead2(const boost::system::error_code& ec, size_t bytes) throw();
-	void completeRead(const boost::system::error_code& ec, size_t bytes) throw();
+	void prepareRead2(const std::error_code& ec, size_t bytes) throw();
+	void completeRead(const std::error_code& ec, size_t bytes) throw();
 
 	void fail(Util::Reason reason, const std::string &info) throw();
 
@@ -96,13 +96,12 @@ private:
 	BufferPtr inBuf;
 
 	/** Overflow timer, the time when the socket started to overflow */
-	time::ptime overflow;
+	time::OptionalTimestamp overflow;
 
-	/** Time when this socket will be disconnected regardless of buffers */
-	time::ptime disc;
+	bool disconnectStarted = false;
 
-	/** Last time that a write started, 0 if no active write */
-	time::ptime lastWrite;
+	/** Last time that a write started, empty if no active write */
+	time::OptionalTimestamp lastWrite;
 
 	std::string ip;
 

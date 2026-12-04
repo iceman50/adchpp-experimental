@@ -17,26 +17,10 @@
  * Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
  */
 
-#if defined(__clang__)
-#if __clang_major__ < 3 || (__clang_major__ == 3 && __clang_minor__ < 3)
-#error Clang 3.3 or newer is required for C++11 support
-#endif
-
-#elif defined(__GNUC__)
-#if __GNUC__ < 4 || (__GNUC__ == 4 && __GNUC_MINOR__ < 9)
-#error GCC 4.9 or newer is required for C++11 support
-#endif
-
-#elif defined(_MSC_VER)
-#if _MSC_VER < 1900
-#error MSVC 14 (Visual Studio 2015) or newer is required for C++11 support
-#endif
-
-#else
-#error No supported compiler found
-
-#endif
-
-#if !defined(_MSC_VER) && __cplusplus < 201103L
-#error ADCH++ must be compiled in C++11 mode or newer
+#if defined(_MSVC_LANG)
+# if _MSVC_LANG < 201703L
+#  error ADCH++ Experimental requires C++17 or later (/std:c++17)
+# endif
+#elif __cplusplus < 201703L
+# error ADCH++ Experimental requires C++17 or later (-std=c++17)
 #endif

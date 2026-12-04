@@ -10,6 +10,16 @@ upstream project history remains in changelog.txt.
 2026-12-03
 ----------
 
+Experimental C++17 branch
+
+* The hub and plugins build against standalone Asio. The vendored Boost tree
+  and the three Boost runtime libraries have been removed.
+* Native plugins use ABI 2 and require a rebuild. The daemon, configuration
+  UI, and Windows installer identify this build as experimental.
+* Timeouts and uptime use a monotonic clock. The script start timestamp keeps
+  its local-time epoch. UTF-8 validation rejects malformed encodings and the
+  Windows text conversion handles supplementary characters as surrogate pairs.
+
 TLS and post-quantum key exchange
 
 * TLS 1.2 and earlier now use only cipher suites with forward secrecy by default

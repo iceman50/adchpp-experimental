@@ -16,16 +16,15 @@ gcc_flags = {
         "-Wno-missing-field-initializers",
         "-Wno-address",
         "-Wno-unknown-pragmas",
-        "-Wno-deprecated-declarations",  # TODO re-eval on boost updates
-        "-Wno-deprecated",  # C++11 deprecates dynamic exception specifications
+        "-Wno-deprecated-declarations",
         "-fexceptions",
     ],
     "debug": [],
     "release": ["-O3", "-fno-ipa-cp-clone"],
 }
 
-# Use the strict ISO mode so GNU extensions cannot hide C++11 portability issues.
-gcc_xxflags = {"common": ["-std=c++11"], "debug": [], "release": []}
+# Use the strict ISO mode so GNU extensions cannot hide C++17 portability issues.
+gcc_xxflags = {"common": ["-std=c++17"], "debug": [], "release": []}
 
 msvc_flags = {
     # 4100: unreferenced formal parameter
@@ -44,7 +43,7 @@ msvc_flags = {
     "common": [
         "/W4",
         "/EHsc",
-        "/Zi",
+        "/Z7",
         "/Zm200",
         "/GR",
         "/FC",
@@ -68,10 +67,7 @@ msvc_flags = {
 # we set /LD(d) by default for all sub-projects, since most of them are DLLs. don't forget to
 # remove it when building executables!
 
-# MSVC has no C++11-specific /std switch; supported MSVC releases expose
-# their C++11 language support in the default mode. compiler.h enforces the
-# minimum compiler version for that path.
-msvc_xxflags = {"common": [], "debug": [], "release": []}
+msvc_xxflags = {"common": ["/std:c++17", "/Zc:__cplusplus"], "debug": [], "release": []}
 
 gcc_link_flags = {"common": ["-g", "$UNDEF", "-time"], "debug": [], "release": ["-O3"]}
 
@@ -152,7 +148,7 @@ opts.AddVariables(
     ("ruby", "Path to the ruby binary", "ruby"),
     ("lua", "Path to the lua binary", "lua"),
     BoolVariable("systemlua", "Try to use the system lua libraries", "no"),
-    BoolVariable("systemboost", "Use the system boost libraries", "no"),
+    ("asio_include", "Standalone Asio include directory containing asio.hpp", ""),
     BoolVariable("docs", "Build docs (requires asciidoc)", "no"),
 )
 
@@ -179,17 +175,10 @@ env = Environment(
 env["OPENSSL_ROOT"] = Dir(env["openssl"]).abspath
 
 
-# filter out boost from dependencies to get a speedier rebuild scan
-# this means that if boost changes, scons -c needs to be run
-# delete .sconsign.dblite to see the effects of this if you're upgrading
-def filterBoost(x):
-    return [y for y in x if str(y).find("boost") == -1]
-
-
-SourceFileScanner.function[".c"].recurse_nodes = filterBoost
-SourceFileScanner.function[".cpp"].recurse_nodes = filterBoost
-SourceFileScanner.function[".h"].recurse_nodes = filterBoost
-SourceFileScanner.function[".hpp"].recurse_nodes = filterBoost
+if env["asio_include"]:
+    env.Append(CPPPATH=[Dir(env["asio_include"]).abspath])
+env.Append(CPPDEFINES=["ASIO_STANDALONE"])
+print("Building ADCH++ Experimental (C++17)")
 
 dev = Dev(env)
 dev.prepare()
@@ -202,48 +191,7 @@ conf = Configure(
     log_file=dev.get_build_path("config.log"),
     clean=False,
     help=False,
-    custom_tests={"CheckBoost": dev.CheckBoost},
 )
-
-if dev.env["systemboost"]:
-    sysBoostLibs = []
-
-    def checkBoostLib_(lib, header, call):
-        if conf.CheckLibWithHeader(lib, header, "C++", call, 0):
-            sysBoostLibs.append(lib)
-            return True
-        return False
-
-    def checkBoostLib(lib, header, call):
-        return checkBoostLib_(lib, header, call) or checkBoostLib_(
-            lib + "-mt", header, call
-        )  # Cygwin boost libs are named that way
-
-    if (
-        not conf.CheckBoost("1.49.0")
-        or not checkBoostLib(
-            "libboost_system",
-            "boost/system/error_code.hpp",
-            "boost::system::error_code ec;",
-        )
-        or not checkBoostLib(
-            "libboost_date_time",
-            "boost/date_time/posix_time/posix_time.hpp",
-            "boost::posix_time::microsec_clock::local_time();",
-        )
-        or not checkBoostLib(
-            "libboost_locale",
-            "boost/locale.hpp",
-            'boost::locale::generator().generate("");',
-        )
-    ):
-        raise Exception("Cannot use system boost libraries - try with systemboost=0")
-
-if not dev.env["systemboost"]:
-    env.Append(CPPPATH=["#/boost/"])
-    env.Append(CPPDEFINES=["BOOST_ALL_DYN_LINK=1"])
-    if env["CC"] == "cl":  # MSVC
-        env.Append(CPPDEFINES=["BOOST_ALL_NO_LIB=1"])
 
 if not dev.is_win32():
     env.Append(CPPDEFINES=["_XOPEN_SOURCE=500"])
@@ -309,6 +257,8 @@ env.Append(SCANNERS=[SWIGScanner])
 
 if not env.GetOption("clean") and not env.GetOption("help"):
 
+    if not conf.CheckCXXHeader("asio/version.hpp"):
+        raise Exception("Install standalone Asio headers or pass asio_include=/path/to/asio/include")
     if not dev.is_win32():
         if conf.CheckCHeader("poll.h"):
             conf.env.Append(CPPDEFINES="HAVE_POLL_H")
@@ -357,16 +307,6 @@ if not env.GetOption("clean") and not env.GetOption("help"):
 env.Append(LIBPATH=env.Dir(dev.get_build_root() + "bin/").abspath)
 if not dev.is_win32():
     dev.env.Append(RPATH=env.Literal("\\$$ORIGIN"))
-
-if dev.env["systemboost"]:
-    env.Append(LIBS=sysBoostLibs)
-
-else:
-    dev.boost_system = dev.build("boost/libs/system/src/")
-    dev.boost_date_time = dev.build("boost/libs/date_time/src/")
-    dev.boost_locale = dev.build("boost/libs/locale/src/")
-
-    env.Append(LIBS=["aboost_system", "aboost_date_time", "aboost_locale"])
 
 dev.adchpp = dev.build("adchpp/")
 

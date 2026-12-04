@@ -21,7 +21,7 @@
 
 namespace adchpp { 
 
-class TigerHash : private boost::noncopyable {
+class TigerHash : private NonCopyable {
 public:
 	/** Hash size */
 	static const size_t BITS = 192;

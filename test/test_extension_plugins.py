@@ -21,7 +21,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_BIN = ROOT / "build" / "debug-mingw-x64" / "bin"
+DEFAULT_BIN = ROOT / "build" / "experimental" / "debug-mingw-x64" / "bin"
 BIN = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DEFAULT_BIN
 HUB = BIN / ("adchppd.exe" if os.name == "nt" else "adchppd")
 TTH = "A" * 39
@@ -31,7 +31,7 @@ UNKNOWN_PARENT_TTH = "D" * 39
 
 
 class ADCClient:
-    def __init__(self, port: int, features: tuple[str, ...]) -> None:
+    def __init__(self, port: int, features: tuple[str, ...], nickname: str = "plugin-test") -> None:
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=3)
         self.socket.settimeout(3)
         self.buffer = b""
@@ -41,7 +41,7 @@ class ADCClient:
         sid_line = self.until(lambda line: line.startswith("ISID "))
         self.sid = sid_line.split()[1]
         self.until(lambda line: line.startswith("IINF "))
-        self.send("BINF %s NIplugin-test" % self.sid)
+        self.send("BINF %s NI%s" % (self.sid, nickname))
 
     def close(self) -> None:
         self.socket.close()
@@ -110,13 +110,14 @@ def write_config(
     )
 
 
-def start_hub(config: Path, port: int) -> subprocess.Popen[str]:
+def start_hub(config: Path, port: int, env: dict[str, str] | None = None) -> subprocess.Popen[str]:
     process = subprocess.Popen(
         [str(HUB), "-c", str(config)],
         cwd=str(BIN),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        env=env,
     )
     deadline = time.monotonic() + 8
     while time.monotonic() < deadline:

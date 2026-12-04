@@ -21,6 +21,7 @@
 
 #include "common.h"
 #include "TimeUtil.h"
+#include <ctime>
 
 #include "forward.h"
 
@@ -70,7 +71,10 @@ public:
 	*/
 	ADCHPP_DLL Callback addTimedJob(const std::string& time, const Callback& callback);
 
-	time::ptime getStartTime() const { return startTime; }
+	std::time_t getStartTime() const { return startTime; }
+	uint32_t getUpTime() const {
+		return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::seconds>(time::SteadyClock::now() - startedAt).count());
+	}
 
 private:
 	Core(const std::string &configPath);
@@ -85,7 +89,8 @@ private:
 	std::unique_ptr<ClientManager> cm;
 
 	std::string configPath;
-	time::ptime startTime;
+	std::time_t startTime;
+	time::SteadyClock::time_point startedAt;
 };
 
 }

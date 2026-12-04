@@ -29,7 +29,7 @@ namespace adchpp {
  */
 class Buffer :
 	public FastAlloc<Buffer>,
-	private boost::noncopyable
+	private NonCopyable
 {
 public:
 	Buffer(const std::string& str) : bufp(pool.get()) { append((uint8_t*)str.data(), (uint8_t*)str.data() + str.size()); }

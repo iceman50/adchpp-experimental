@@ -1,4 +1,4 @@
-# Optional ADCH++ configuration UI
+# Experimental ADCH++ configuration UI
 
 `adchpp-ui` is a standalone, cross-platform PyQt6 application for initial setup
 and offline configuration. It manages:

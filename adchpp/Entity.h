@@ -28,7 +28,7 @@
 
 namespace adchpp {
 
-class ADCHPP_VISIBLE Entity : private boost::noncopyable {
+class ADCHPP_VISIBLE Entity : private NonCopyable {
 public:
 	enum State {
 		/** Initial protocol negotiation (wait for SUP) */
@@ -133,8 +133,8 @@ public:
 	/** The number of bytes in the write buffer */
 	ADCHPP_DLL virtual size_t getQueuedBytes() const;
 
-	/** The time that this entity's write buffer size exceeded the maximum buffer size, 0 if no overflow */
-	ADCHPP_DLL virtual time::ptime getOverflow() const;
+	/** The time that this entity's write buffer size exceeded the maximum buffer size, empty if no overflow */
+	ADCHPP_DLL virtual time::OptionalTimestamp getOverflow() const;
 
 protected:
 	virtual ~Entity();
