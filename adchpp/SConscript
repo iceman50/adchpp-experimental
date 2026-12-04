@@ -61,6 +61,10 @@ for i, source in enumerate(sources):
 
 headers = dev.get_sources(source_path, "*.h")
 
+if "MINGW_RUNTIME_DEF" in env:
+    env.Append(SHLINKFLAGS=["-static-libstdc++", "-static-libgcc"])
+    sources.append(env["MINGW_RUNTIME_DEF"])
+
 ret = env.SharedLibrary(target, sources)
 
 Return("ret")

@@ -1,8 +1,13 @@
 = ADCH++ Experimental - A hub for ADC
 
 This branch migrates the hub to C++17 and standalone Asio. All binaries and
-plugins built from it are experimental. Native plugins require ABI version 2
+plugins built from it are experimental. Native plugins use API version 2
 and must be rebuilt together with the hub. Use a separate test configuration.
+
+Windows x64 releases use MinGW-w64. The hub, plugins and Lua bindings share
+the GNU C++ and exception runtimes in `adchpp.dll`. Use the complete
+experimental binary set when migrating an existing installation. Third-party
+native plugins need the matching toolchain and import library.
 
 Install the https://github.com/chriskohlhoff/asio/releases/tag/asio-1-30-2[standalone Asio 1.30.2 headers] in your compiler include path, or pass
 `asio_include=/path/to/asio/include` to SCons. This directory contains

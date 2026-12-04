@@ -279,6 +279,7 @@ Apache License
 ================================================================
 
 GNU C++ and GCC runtime libraries
+The MinGW-w64 x64 build includes this runtime code in adchpp.dll.
 The GPL version 3 text is in License.txt. The GCC runtime exception follows.
 
 GCC RUNTIME LIBRARY EXCEPTION

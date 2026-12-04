@@ -116,7 +116,7 @@ else:
 opts.AddVariables(
     EnumVariable(
         "tools",
-        "Toolset to compile with, default = platform default (msvc under windows)",
+        "Toolset to compile with (Windows default: mingw-w64)",
         tooldef,
         ["mingw", "default", "clang", "clang-analyzer"],
     ),
@@ -308,13 +308,25 @@ env.Append(LIBPATH=env.Dir(dev.get_build_root() + "bin/").abspath)
 if not dev.is_win32():
     dev.env.Append(RPATH=env.Literal("\\$$ORIGIN"))
 
-dev.adchpp = dev.build("adchpp/")
+mingw_x64 = "mingw" in env["TOOLS"] and env["arch"] == "x64"
+if mingw_x64:
+    from tools import mingw_runtime
 
-dev.build("adchppd/")
+    runtime_dir = env.Dir(dev.get_build_path("mingw-runtime"))
+    env["MINGW_RUNTIME_DEF"] = mingw_runtime.prepare(env, runtime_dir)
+    env.Append(CPPDEFINES=["ADCHPP_MINGW_CORE_RUNTIME"])
+
+dev.adchpp = dev.build("adchpp/")
 
 # Lua for plugins & swig
 if "Script" in env["plugins"] or "lua" in env["langs"]:
     dev.build("lua/")
+
+# The plain C Lua modules use the system C runtime. The daemon and C++
+# extensions share the C++ runtime exported by the hub.
+if mingw_x64:
+    env.Prepend(LIBPATH=[runtime_dir])
+dev.build("adchppd/")
 
 # Library wrappers
 dev.build("swig/")

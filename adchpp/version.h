@@ -25,7 +25,35 @@ namespace adchpp {
 	ADCHPP_DLL extern float versionFloat;
 }
 
-// This should be updated whenever the plugin API changes
-#define PLUGINVERSION 2
+// Increment when the public C++ plugin API changes.
+#define ADCHPP_PLUGIN_API_VERSION 2
+
+#ifdef ADCHPP_MINGW_CORE_RUNTIME
+#include <bits/gthr.h>
+
+// pluginLoad passes C++ objects across the DLL boundary. Tag builds that
+// import the core's GCC runtime, including ABI choices that change STL types.
+namespace adchpp {
+inline constexpr int mingwPluginVersion =
+	(ADCHPP_PLUGIN_API_VERSION << 24) | (__GNUC__ << 16) | (__GNUC_MINOR__ << 8)
+	| _GLIBCXX_USE_CXX11_ABI
+#ifdef _GLIBCXX_DEBUG
+	| 2
+#endif
+#ifdef _DEBUG
+	| 4
+#endif
+#ifdef _UCRT
+	| 8
+#endif
+#ifdef GCC_GTHR_WIN32_H
+	| 16
+#endif
+	;
+}
+#define PLUGINVERSION adchpp::mingwPluginVersion
+#else
+#define PLUGINVERSION ADCHPP_PLUGIN_API_VERSION
+#endif
 
 #endif // VERSION_H

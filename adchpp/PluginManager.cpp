@@ -75,44 +75,19 @@ bool PluginManager::loadPlugin(const string& file) {
 	if(file.length() < 3) {
 		return false;
 	}
-	plugin_t h;
-
-#ifndef _WIN32
-	if(!File::isAbsolutePath(file)) {
-		h = PM_LOAD_LIBRARY((pluginPath + file).c_str());
-	} else {
-		h = PM_LOAD_LIBRARY(file.c_str());
-	}
-#else
-	if(!File::isAbsolutePath(file)) {
-		h = LoadLibraryEx((pluginPath + file).c_str(), NULL, DONT_RESOLVE_DLL_REFERENCES);
-	} else {
-		h = LoadLibraryEx(file.c_str(), NULL, DONT_RESOLVE_DLL_REFERENCES);
-	}
-#endif
+	const string path = File::isAbsolutePath(file) ? file : pluginPath + file;
+	plugin_t h = PM_LOAD_LIBRARY(path.c_str());
 
 	if(h == NULL) {
-		LOG(className, "Failed to load " + Text::utf8ToAcp(file) + ": " + PM_GET_ERROR_STRING());
+		const string error = PM_GET_ERROR_STRING();
+		LOG(className, "Failed to load " + Text::utf8ToAcp(file) + ": " + error);
 		return false;
 	}
 
 	PLUGIN_GET_VERSION v = (PLUGIN_GET_VERSION)PM_GET_ADDRESS(h, "pluginGetVersion");
 	if(v != NULL) {
-		double ver = v();
+		const int ver = v();
 		if(ver == PLUGINVERSION) {
-#ifdef _WIN32
-			// Reload plugin with references resolved...
-			FreeLibrary(h);
-			if(!File::isAbsolutePath(file)) {
-				h = PM_LOAD_LIBRARY((pluginPath + file).c_str());
-			} else {
-				h = PM_LOAD_LIBRARY(file.c_str());
-			}
-			if(h == NULL) {
-				LOG(className, "Failed to load " + Text::utf8ToAcp(file) + ": " + PM_GET_ERROR_STRING());
-				return false;
-			}
-#endif
 			PLUGIN_LOAD l = (PLUGIN_LOAD)PM_GET_ADDRESS(h, "pluginLoad");
 			PLUGIN_UNLOAD u = (PLUGIN_UNLOAD)PM_GET_ADDRESS(h, "pluginUnload");
 
@@ -130,7 +105,8 @@ bool PluginManager::loadPlugin(const string& file) {
 				LOG(className, Text::utf8ToAcp(file) + " is not a valid ADCH++ plugin");
 			}
 		} else {
-			LOG(className, Text::utf8ToAcp(file) + " is for another version of ADCH++ (" + Util::toString(ver) + "), please get the correct one from the author");
+			LOG(className, Text::utf8ToAcp(file) + " has plugin ABI " + Util::toString(ver) +
+				", expected " + Util::toString(PLUGINVERSION) + ". Rebuild the plugin for this hub.");
 		}
 	} else {
 		LOG(className, Text::utf8ToAcp(file) + " is not a valid ADCH++ plugin");

@@ -14,8 +14,11 @@ Experimental C++17 branch
 
 * The hub and plugins build against standalone Asio. The vendored Boost tree
   and the three Boost runtime libraries have been removed.
-* Native plugins use ABI 2 and require a rebuild. The daemon, configuration
+* Native plugins use API version 2 and require a rebuild. The daemon, configuration
   UI, and Windows installer identify this build as experimental.
+* The MinGW-w64 x64 installer no longer needs the standalone libstdc++ and
+  libgcc SEH DLLs. The daemon, native plugins and Lua bindings share the
+  runtimes in adchpp.dll. The Windows plugin ABI tag identifies these builds.
 * Timeouts and uptime use a monotonic clock. The script start timestamp keeps
   its local-time epoch. UTF-8 validation rejects malformed encodings and the
   Windows text conversion handles supplementary characters as surrogate pairs.

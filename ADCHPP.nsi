@@ -8,6 +8,14 @@
 !define PRODUCT_DIR_REGKEY "Software\ADCH++ Experimental"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
+!define BINDIR "build\experimental\release-mingw-x64\bin"
+
+SetCompressor lzma
+
+!macro AppBinary relative_path
+  !system 'python "windows\check_release_binary.py" "${BINDIR}\${relative_path}"' = 0
+  File "${BINDIR}\${relative_path}"
+!macroend
 
 Function GetAdchppdVersion
 	Exch $0
@@ -21,15 +29,13 @@ Function GetAdchppdVersion
 	Exch $1
 FunctionEnd
 
-SetCompressor lzma
-
 ; MUI 1.67 compatible ------
 !include "MUI.nsh"
 
 ; MUI Settings
 !define MUI_ABORTWARNING
-!define MUI_ICON "adchppd.ico"
-!define MUI_UNICON "adchppd.ico"
+!define MUI_ICON "adchppd\res\adchppd.ico"
+!define MUI_UNICON "adchppd\res\adchppd.ico"
 
 ; Welcome page
 !insertmacro MUI_PAGE_WELCOME
@@ -55,7 +61,7 @@ SetCompressor lzma
 
 Name "${PRODUCT_NAME}"
 RequestExecutionLevel admin
-OutFile "ADCHPP-experimental-setup.exe"
+OutFile "build\experimental\ADCHPP-experimental-mingw-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"
 InstallDirRegKey HKLM "${PRODUCT_DIR_REGKEY}" "InstallDir"
 ShowInstDetails show
@@ -63,83 +69,88 @@ ShowUnInstDetails show
 
 Section "MainSection" SEC01
   SetOutPath "$INSTDIR"
+  SetOverwrite on
+  !insertmacro AppBinary "adchpp.dll"
+  !insertmacro AppBinary "adchppd.exe"
+  !insertmacro AppBinary "alua.dll"
+  !insertmacro AppBinary "Bloom.dll"
+  !insertmacro AppBinary "BBS0.dll"
+  !insertmacro AppBinary "HBRI.dll"
+  !insertmacro AppBinary "lfs.dll"
+  !insertmacro AppBinary "luadchpp.dll"
+  !insertmacro AppBinary "Script.dll"
+  !insertmacro AppBinary "RTF0.dll"
+  !insertmacro AppBinary "luadchppbloom.dll"
+  SetOutPath "$INSTDIR\mime"
+  !insertmacro AppBinary "mime\core.dll"
+  SetOutPath "$INSTDIR\socket"
+  !insertmacro AppBinary "socket\core.dll"
+  SetOutPath "$INSTDIR"
   SetOverwrite ifnewer
-  File "adchpp.dll"
-  File "adchppd.exe"
-  File "alua.dll"
-  File "Bloom.dll"
-  File "BBS0.dll"
-  File "HBRI.dll"
   File "changelog.txt"
-  File "lfs.dll"
-  File "libgcc_s_seh-1.dll"
-  File "libstdc++-6.dll"
   File "License.txt"
   File "ThirdPartyLicenses.txt"
-  File "luadchpp.dll"
-  File "Script.dll"
-  File "RTF0.dll"
-  File "luadchppbloom.dll"
   File "readme.txt"
   File "changelog-iceman50.txt"
-  File "FirstReg.cmd"
-  File "Generate_certs.cmd"
-  File "Generate_certs.ps1"
+  File "windows\FirstReg.cmd"
+  File "windows\Generate_certs.cmd"
+  File "windows\Generate_certs.ps1"
   CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\adchppd.exe"
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Help.lnk" "$INSTDIR\readme.txt"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Install ADCH++ as windows service.lnk" "$INSTDIR\adchppd.exe" "-i adchppd-experimental"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Remove ADCH++ windows service.lnk" "$INSTDIR\adchppd.exe" "-u adchppd-experimental"
   SetOutPath "$INSTDIR\lua"
-  File "lua\*.lua"
+  File "${BINDIR}\lua\*.lua"
   SetOutPath "$INSTDIR\lua\socket"
-  File "lua\socket\*.lua"
-  SetOutPath "$INSTDIR\mime"
-  File "mime\core.dll"
-  SetOutPath "$INSTDIR\socket"
-  File "socket\core.dll"
+  File "${BINDIR}\lua\socket\*.lua"
   SetOutPath "$INSTDIR\Scripts"
-  File "Scripts\access.lua"
-  File "Scripts\access.bans.lua"
-  File "Scripts\access.bot.lua"
+  File "plugins\Script\examples\access.lua"
+  File "plugins\Script\examples\access.bans.lua"
+  File "plugins\Script\examples\access.bot.lua"
   IfFileExists $INSTDIR\Scripts\access.limits.lua 0 +2
     Rename $INSTDIR\Scripts\access.limits.lua $INSTDIR\Scripts\access.limits.lua.old
-  File "Scripts\access.guard.lua"
-  File "Scripts\access.op.lua"
-  File "Scripts\autil.lua"
-  File "Scripts\aio.lua"
-  File "Scripts\example.lua"
-  File "Scripts\history.lua"
-  File "Scripts\json.lua"
-  File "Scripts\texts.lua"
-  File "Scripts\checkemptyinbloom.lua"
+  File "plugins\Script\examples\access.guard.lua"
+  File "plugins\Script\examples\access.op.lua"
+  File "plugins\Script\examples\autil.lua"
+  File "plugins\Script\examples\aio.lua"
+  File "plugins\Script\examples\example.lua"
+  File "plugins\Script\examples\history.lua"
+  File "plugins\Script\examples\json.lua"
+  File "plugins\Script\examples\texts.lua"
+  File "plugins\Script\examples\checkemptyinbloom.lua"
   CreateDirectory $INSTDIR\Scripts\FL_Database
   SetOutPath "$INSTDIR\Docs"
-  File "Docs\*.conf"
-  !if /FileExists "Docs\*.html"
-    File "Docs\*.html"
+  File "docs\user_guide\*.conf"
+  File "docs\lua_api\*.conf"
+  !if /FileExists "build\docs\user_guide\*.html"
+    File "build\docs\user_guide\*.html"
   !endif
-  File "Docs\*.txt"
+  !if /FileExists "build\docs\readme.html"
+    File "build\docs\readme.html"
+  !endif
+  File "docs\user_guide\*.txt"
+  File "docs\lua_api\*.txt"
   SetOutPath "$INSTDIR\Docs\images"
-  File "Docs\images\*.png"
+  File "docs\user_guide\images\*.png"
   SetOutPath "$INSTDIR\Docs\images\icons"
-  File "Docs\images\icons\*.png"
+  File "docs\user_guide\images\icons\*.png"
   SetOverwrite off
   SetOutPath "$INSTDIR\config"
-  !if /FileExists "config\motd.txt"
-    File "config\motd.txt"
+  !if /FileExists "etc\motd.txt"
+    File "etc\motd.txt"
   !endif
-  !if /FileExists "config\rules.txt"
-    File "config\rules.txt"
+  !if /FileExists "etc\rules.txt"
+    File "etc\rules.txt"
   !endif
-  !if /FileExists "config\about.txt"
-    File "config\about.txt"
+  !if /FileExists "etc\about.txt"
+    File "etc\about.txt"
   !endif
-  File "config\adchpp.xml"
-  File "config\Script.xml"
-  File "config\HBRI.xml"
-  File "config\RTF0.xml"
-  File "config\BBS0.xml"
+  File "etc\adchpp.xml"
+  File "etc\Script.xml"
+  File "etc\HBRI.xml"
+  File "etc\RTF0.xml"
+  File "etc\BBS0.xml"
 SectionEnd
 
 Section -AdditionalIcons
@@ -151,7 +162,7 @@ Section -AdditionalIcons
 SectionEnd
 
 Section -Service
-  MessageBox MB_ICONQUESTION|MB_YESNO "Do you wish to install ADCH++ Experimental as a service?" IDYES Service IDNO End
+  MessageBox MB_ICONQUESTION|MB_YESNO "Do you wish to install ADCH++ Experimental as a service?" /SD IDNO IDYES Service IDNO End
   Service: Exec '"$INSTDIR\adchppd.exe" -i adchppd-experimental'
   End:
 SectionEnd
@@ -234,8 +245,6 @@ Section Uninstall
   Delete "$INSTDIR\HBRI.dll"
   Delete "$INSTDIR\changelog.txt"
   Delete "$INSTDIR\lfs.dll"
-  Delete "$INSTDIR\libgcc_s_seh-1.dll"
-  Delete "$INSTDIR\libstdc++-6.dll"
   Delete "$INSTDIR\License.txt"
   Delete "$INSTDIR\ThirdPartyLicenses.txt"
   Delete "$INSTDIR\luadchpp.dll"

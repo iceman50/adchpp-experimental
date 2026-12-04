@@ -91,8 +91,8 @@ typedef void* plugin_t;
 #endif // WIN32
 
 /**
- * PLUGIN_API double pluginGetVersion()
- * This function should just return the constant PLUGINVERSIONFLOAT
+ * PLUGIN_API int pluginGetVersion()
+ * This function should just return the constant PLUGINVERSION
  * so that the pluginmanager can determine if this plugin should
  * be loaded or not
  */
