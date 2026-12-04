@@ -9,6 +9,8 @@ base.require("luadchpp")
 
 local adchpp = base.luadchpp
 local string = base.require('string')
+local hostOS = adchpp.Util_getOsVersion()
+local hostSuffix = hostOS ~= "" and (" on " .. hostOS) or ""
 
 -- Where to read/write user database
 local users_file = adchpp.Util_getCfgPath() .. "users.txt"
@@ -362,7 +364,7 @@ settings.passinlist = {
 settings.sendversion = {
 	alias = { displayversion = true },
 
-	help = "show hub version information at login and in info, 1 = allow, 0 = disallow",
+	help = "show the hub version and host OS at login and in info, 1 = allow, 0 = disallow",
 
 	value = 1
 }
@@ -820,7 +822,7 @@ local function send_hub_info(c)
 	c:send(inf)
 
 	if settings.sendversion.value == 1 then
-		autil.reply(c, 'This hub is running ' .. adchpp.appName .. ' ' .. adchpp.versionString)
+		autil.reply(c, 'This hub is running ' .. adchpp.appName .. ' ' .. adchpp.versionString .. hostSuffix)
 	end
 end
 
@@ -1326,7 +1328,7 @@ commands.info = {
 
 			str = "\n"
 			if settings.sendversion.value > 0 then
-				str = str .. "Hub version: " .. adchpp.versionString .. "\n"
+				str = str .. "Hub version: " .. adchpp.versionString .. hostSuffix .. "\n"
 			end
 			str = str .. "Hub uptime: " .. format_seconds(hubtime) .. "\n"
 			str = str .. "Script uptime: " .. format_seconds(scripttime) .. "\n"

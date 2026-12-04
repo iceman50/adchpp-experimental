@@ -414,7 +414,7 @@ To change a basic hub setting you must use:
 | passinlist 				| Show passwords of users with lower level than you using the +listregs command, 1 = show, 0 = don't show
 (enable only if you have trust in your lower level operators)
 | rulesredirect				| Redirect address to use when rules like slots/hubs/sharesize aren't obeyed, empty = users will be disconnected only
-| sendversion				| Print hub version information at login and in the stats info 1 = enabled, 0 = disabled
+| sendversion				| Show the hub version and host OS at login and in +info. Includes the Windows NT build or Linux kernel release. 1 = enabled, 0 = disabled
 | topic 					| Sets the hub topic: if set, overrides the description for normal users; the description is then only for use by hublists pingers
 | website					| Sets the website for your hub network or hub (for hublist pingers)
 |==============================================

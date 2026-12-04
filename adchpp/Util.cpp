@@ -31,7 +31,9 @@
 #include "Util.h"
 #include "FastAlloc.h"
 
-#ifndef _WIN32
+#ifdef _WIN32
+extern "C" DECLSPEC_IMPORT LONG NTAPI RtlGetVersion(PRTL_OSVERSIONINFOW);
+#else
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -269,49 +271,19 @@ string Util::translateError(int aError) {
 
 string Util::getOsVersion() {
 #ifdef _WIN32
-	string os;
+	RTL_OSVERSIONINFOEXW info{};
+	info.dwOSVersionInfoSize = sizeof(info);
+	if (RtlGetVersion(reinterpret_cast<PRTL_OSVERSIONINFOW>(&info)) != 0)
+		return "Windows (version unknown)";
 
-	OSVERSIONINFOEX ver;
-	memset(&ver, 0, sizeof(OSVERSIONINFOEX));
-	ver.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
-
-	if(!GetVersionEx((OSVERSIONINFO*)&ver)) {
-		ver.dwOSVersionInfoSize = sizeof(OSVERSIONINFO);
-		if(!GetVersionEx((OSVERSIONINFO*)&ver)) {
-			os = "Windows (version unknown)";
-		}
+	string name = "Windows";
+	if (info.wProductType != VER_NT_WORKSTATION) {
+		name = "Windows Server";
+	} else if (info.dwMajorVersion == 10 && info.dwMinorVersion == 0) {
+		name = info.dwBuildNumber >= 22000 ? "Windows 11" : "Windows 10";
 	}
-
-	if(os.empty()) {
-		if(ver.dwPlatformId != VER_PLATFORM_WIN32_NT) {
-			os = "Win9x/ME/Junk";
-		} else if(ver.dwMajorVersion == 4) {
-			os = "WinNT4";
-		} else if(ver.dwMajorVersion == 5) {
-			if(ver.dwMinorVersion == 0) {
-				os = "Win2000";
-			} else if(ver.dwMinorVersion == 1) {
-				os = "WinXP";
-			} else if(ver.dwMinorVersion == 2) {
-				os = "Win2003";
-			} else {
-				os = "WinUnknown";
-			}
-
-			if(ver.wProductType == VER_NT_WORKSTATION)
-				os += " Pro";
-			else if(ver.wProductType == VER_NT_SERVER)
-				os += " Server";
-			else if(ver.wProductType == VER_NT_DOMAIN_CONTROLLER)
-				os += " DC";
-		}
-
-		if(ver.wServicePackMajor > 0) {
-			os += " SP" + Util::toString(ver.wServicePackMajor);
-		}
-	}
-
-	return os;
+	return name + " (NT " + to_string(info.dwMajorVersion) + "." +
+		to_string(info.dwMinorVersion) + "." + to_string(info.dwBuildNumber) + ")";
 
 #else // WIN32
 	utsname n;
