@@ -763,7 +763,7 @@ verify_info = function(c, cid, nick)
 		nick = c:getField("NI")
 	end
 	
-	if #nick == 0 or #cid == 0 then
+	if #nick == 0 or not cid or #cid == 0 then
 		autil.dump(c, adchpp.AdcCommand_ERROR_PROTOCOL_GENERIC, "No valid nick/CID supplied")
 		return false
 	end
@@ -856,6 +856,10 @@ local function onSUP(c, cmd)
 end
 
 local function onINF(c, cmd)
+	if c:getState() ~= adchpp.Entity_STATE_IDENTIFY and c:getState() ~= adchpp.Entity_STATE_NORMAL then
+		autil.dump(c, adchpp.AdcCommand_ERROR_PROTOCOL_GENERIC, "Unexpected login state")
+		return false
+	end
 	for field, regex in base.pairs(inf_fields) do
 		val = cmd:getParam(field, 0)
 		if #val > 0 and not val:match(regex) then
@@ -876,6 +880,11 @@ local function onINF(c, cmd)
 	end
 
 	if c:getState() == adchpp.Entity_STATE_NORMAL then
+		local reserved = users.nicks[nick]
+		if reserved and reserved.cid ~= c:getCID():toBase32() then
+			autil.dump(c, adchpp.AdcCommand_ERROR_NICK_TAKEN, "Nick is registered")
+			return false
+		end
 		return true
 	end
 
@@ -898,12 +907,6 @@ local function onINF(c, cmd)
 		-- let ClientManager further verify this INF
 		return true
 	end
-
-	set_level(c,user.level) -- Load the user's level
-
-	c:setFlag(adchpp.Entity_FLAG_REGISTERED)
-	
-	cmd:addParam("CT", c:getField("CT"))
 
 	if not cm:verifyINF(c, cmd) then
 		return false
@@ -957,6 +960,9 @@ local function onPAS(c, cmd)
 		return false
 	end
 
+	c:clearPluginData(saltsHandle)
+	set_level(c, user.level)
+	c:setFlag(adchpp.Entity_FLAG_REGISTERED)
 	send_hub_info(c)
 
 	if message then
@@ -1643,6 +1649,7 @@ commands.topic = {
 }
 
 function handle_plus_command(c, msg)
+	if c:getState() ~= adchpp.Entity_STATE_NORMAL then return false end
 	local command, parameters = msg:match("^%+(%a+) ?(.*)")
 	if command then
 		command = string.lower(command)
@@ -1787,7 +1794,7 @@ access_5 = cm:signalDisconnected():connect(function(entity, reason, info)
 		local c = entity:asClient()
 		if c then
 			local user = get_user_c(c)
-			if user then
+			if not user.is_default and entity:isSet(adchpp.Entity_FLAG_REGISTERED) then
 				user.lastofftime = os.time()
 				users_saved = false
 			end

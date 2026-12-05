@@ -83,12 +83,29 @@ def run(directory):
     ET.ElementTree(config).write(directory / "adchpp.xml")
     plugin = ET.parse((BIN / "config" if packaged else ROOT / "etc") / "Script.xml")
     plugin.find("Engine").set("scriptPath", str(scripts) + os.sep)
+    ET.SubElement(plugin.find("Engine"), "Script").text = "auth_observer.lua"
+    (scripts / "auth_observer.lua").write_text("""
+local hub = require("luadchpp")
+auth_observer = hub.getCM():signalState():connect(function(entity)
+    if entity:getField("NI") == "Operator" then
+        local state = entity:getState()
+        if state == hub.Entity_STATE_VERIFY or state == hub.Entity_STATE_NORMAL then
+            local f = assert(io.open(hub.Util_getCfgPath() .. "auth-states.txt", "a"))
+            f:write(state == hub.Entity_STATE_NORMAL and "normal" or "verify", " ",
+                    tostring(entity:isSet(hub.Entity_FLAG_REGISTERED)), " ",
+                    tostring(entity:isSet(hub.Entity_FLAG_OP)), "\\n")
+            f:close()
+        end
+    end
+end)
+""")
     plugin.write(directory / "Script.xml")
     (directory / "users.txt").write_text(json.dumps([{"nick": "Operator", "password": "test-password", "level": 5}]))
     data = directory / "community.json"
     with running(directory, port, scripts), ExitStack() as clients:
         guest = Client(clients, port, directory, "Member")
         op = Client(clients, port, directory, "Operator", True)
+        assert (directory / "auth-states.txt").read_text().splitlines() == ["verify false false", "normal true true"]
         guest.command("+start", "Getting started")
         conn = guest.command("+myconnection", "Hub connection: IPv4")[-1]
         assert "127.0.0.1" in conn and "Free upload slots: 0" in conn, conn

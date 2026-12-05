@@ -212,7 +212,6 @@ private:
 			} else {
 				fprintf(stderr, "Lua error without error");
 			}
-			lua_pop(L, 1);
 		} else if(status == LUA_ERRMEM) {
 			fprintf(stderr, "Lua memory allocation error\n");
 		} else if(status == LUA_ERRERR) {
@@ -221,6 +220,7 @@ private:
 			fprintf(stderr, "Unknown lua status: %d\n", status);
 		}
 
+		if(status != 0) lua_pop(L, 1);
 		return status;
 	}
 
