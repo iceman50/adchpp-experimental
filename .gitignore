@@ -39,3 +39,6 @@
 /config/
 /test/__pycache__
 /tools/__pycache__
+
+# Local patch stash (not part of the project)
+/patches/
