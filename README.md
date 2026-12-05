@@ -20,8 +20,10 @@ without a backup.
 - **Plugin API version 2.** Native plugins must be rebuilt together with the
   hub.
 - **Windows builds use MinGW-w64.** The hub, plugins, and Lua bindings share
-  the C++ runtimes inside `adchpp.dll`, so no standalone libstdc++/libgcc DLLs
-  are needed.
+  the C++ GNU and exception runtimes inside `adchpp.dll`, so no standalone
+  libstdc++/libgcc DLLs are needed. Use the complete experimental binary set
+  when migrating an existing installation; third-party native plugins need the
+  matching toolchain and import library.
 - **Hardened TLS.** Forward-secret cipher suites only by default, explicit
   TLS 1.3 key exchange groups including the post-quantum hybrid
   X25519MLKEM768, and an hourly handshake summary in the log.
@@ -65,10 +67,18 @@ cp -r ../../../../etc/. config/
 ./adchppd -c ./config
 ```
 
-See [readme.txt](readme.txt) and the
-[basic guide](docs/user_guide/basic_guide.txt) for platform notes, dependencies,
-and hub setup, and the [expert guide](docs/user_guide/expert_guide.txt) for
-scripting and plugin development.
+The upstream ADCH++ releases are available from
+[SourceForge](https://sourceforge.net/projects/adchpp); the experimental
+version is built from this repository.
+
+## Documentation
+
+- [Basic guide](docs/user_guide/basic_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/basic_guide.html)):
+  setup for beginners, including platform notes, dependencies, and hub setup.
+- [Expert guide](docs/user_guide/expert_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/expert_guide.html)):
+  scripting, compiling, and contributing.
+
+Release packages also ship these under `docs/`. The guides are AsciiDoc files.
 
 ## Tests
 

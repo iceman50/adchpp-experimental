@@ -355,8 +355,6 @@ if env["docs"]:
 
         doc_path = "#/build/docs/"
 
-        env.Command(doc_path + "readme.html", "#/readme.txt", asciidoc)
-
         guide_path = "#/docs/user_guide/"
         env.Command(
             doc_path + "user_guide/basic_guide.html",

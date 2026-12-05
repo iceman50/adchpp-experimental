@@ -44,7 +44,7 @@ FunctionEnd
 ; Instfiles page
 !insertmacro MUI_PAGE_INSTFILES
 ; Finish page
-!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\readme.txt"
+!define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\adchppd.exe"
 !insertmacro MUI_PAGE_FINISH
 
@@ -90,14 +90,14 @@ Section "MainSection" SEC01
   File "changelog.txt"
   File "License.txt"
   File "ThirdPartyLicenses.txt"
-  File "readme.txt"
+  File "README.md"
   File "changelog-iceman50.txt"
   File "windows\FirstReg.cmd"
   File "windows\Generate_certs.cmd"
   File "windows\Generate_certs.ps1"
   CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\adchppd.exe"
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
-  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Help.lnk" "$INSTDIR\readme.txt"
+  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Help.lnk" "$INSTDIR\README.md"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Install ADCH++ as windows service.lnk" "$INSTDIR\adchppd.exe" "-i adchppd-experimental"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Remove ADCH++ windows service.lnk" "$INSTDIR\adchppd.exe" "-u adchppd-experimental"
   SetOutPath "$INSTDIR\lua"
@@ -126,9 +126,6 @@ Section "MainSection" SEC01
   File "docs\lua_api\*.conf"
   !if /FileExists "build\docs\user_guide\*.html"
     File "build\docs\user_guide\*.html"
-  !endif
-  !if /FileExists "build\docs\readme.html"
-    File "build\docs\readme.html"
   !endif
   File "docs\user_guide\*.txt"
   File "docs\lua_api\*.txt"
@@ -256,6 +253,7 @@ Section Uninstall
   Delete "$INSTDIR\Script.dll"
   Delete "$INSTDIR\RTF0.dll"
   Delete "$INSTDIR\luadchppbloom.dll"
+  Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\readme.txt"
   Delete "$INSTDIR\changelog-iceman50.txt"
   Delete "$INSTDIR\FirstReg.cmd"
