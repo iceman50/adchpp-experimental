@@ -1735,12 +1735,11 @@ local function onReceive(entity, cmd, ok)
 	local ret = true
 	local handler = handlers[cmd:getCommand()]
 	if handler then
-		for _, v in base.pairs(handler) do
+		for _, v in base.ipairs(handler) do
 			ret = v(c, cmd) and ret
+			if not ret and cmd:getCommand() == adchpp.AdcCommand_CMD_MSG then break end
 		end
 	end
-
-	autil.reply_from = nil
 
 	return ret
 end
@@ -1756,7 +1755,9 @@ table.foreach(extensions, function(_, extension)
 end)
 
 access_1 = cm:signalReceive():connect(function(entity, cmd, ok)
-	local res = onReceive(entity, cmd, ok)
+	local handled, res = base.pcall(onReceive, entity, cmd, ok)
+	autil.reply_from = nil
+	if not handled then base.error(res) end
 	if not res then
 		cmd:setPriority(adchpp.AdcCommand_PRIORITY_IGNORE)
 	end

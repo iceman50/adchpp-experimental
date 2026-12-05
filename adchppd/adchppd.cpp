@@ -145,5 +145,5 @@ void loadXML(Core &core, const string& aFileName)
 
 uint16_t getProtoVersion(uint8_t setting)
 {
-	return setting < sizeof(protoVersions) ? protoVersions[setting] : TLS1_2_VERSION;
+	return setting < sizeof(protoVersions) / sizeof(protoVersions[0]) ? protoVersions[setting] : TLS1_2_VERSION;
 }

@@ -213,27 +213,12 @@ function decode_scanConstant(s, startPos)
   base.assert(nil, 'Failed to scan constant from string ' .. s .. ' at starting position ' .. startPos)
 end
 
---- Scans a number from the JSON encoded string.
--- (in fact, also is able to scan numeric +- eqns, which is not
--- in the JSON spec.)
--- Returns the number, and the position of the next character
--- after the number.
--- @param s The string being scanned.
--- @param startPos The position at which to start scanning.
--- @return number, int The extracted number and the position of the next character to scan.
+--- Read a numeric token as data.
 function decode_scanNumber(s,startPos)
-  local endPos = startPos+1
-  local stringLen = string.len(s)
-  local acceptableChars = "+-0123456789.e"
-  while (string.find(acceptableChars, string.sub(s,endPos,endPos), 1, true)
-	and endPos<=stringLen
-	) do
-    endPos = endPos + 1
-  end
-  local stringValue = 'return ' .. string.sub(s,startPos, endPos-1)
-  local stringEval = base.loadstring(stringValue)
-  base.assert(stringEval, 'Failed to scan number [ ' .. stringValue .. '] in JSON string at position ' .. startPos .. ' : ' .. endPos)
-  return stringEval(), endPos
+  local token = s:match('^[%d%.eE+%-]+', startPos)
+  local number = base.tonumber(token)
+  base.assert(number and number ~= math.huge and number ~= -math.huge, 'Invalid number at position ' .. startPos)
+  return number, startPos + #token
 end
 
 --- Scans a JSON object into a Lua object.
@@ -280,33 +265,52 @@ end
 -- @param s The string being scanned.
 -- @param startPos The starting position of the scan.
 -- @return string, int The extracted string as a Lua string, and the next character to parse.
+local escapes = { ['"'] = '"', ["'"] = "'", ['\\'] = '\\', ['/'] = '/', b = '\b', f = '\f', n = '\n', r = '\r', t = '\t' }
+
+local function readHex(s, pos)
+  local hex = s:sub(pos, pos + 3)
+  base.assert(#hex == 4 and hex:match('^%x+$'), 'Invalid Unicode escape at position ' .. pos)
+  return base.tonumber(hex, 16)
+end
+
+local function utf8(code)
+  if code < 0x80 then return string.char(code) end
+  if code < 0x800 then return string.char(0xC0 + math.floor(code / 64), 0x80 + code % 64) end
+  if code < 0x10000 then
+    return string.char(0xE0 + math.floor(code / 4096), 0x80 + math.floor(code / 64) % 64, 0x80 + code % 64)
+  end
+  return string.char(0xF0 + math.floor(code / 262144), 0x80 + math.floor(code / 4096) % 64,
+                     0x80 + math.floor(code / 64) % 64, 0x80 + code % 64)
+end
+
 function decode_scanString(s,startPos)
-  base.assert(startPos, 'decode_scanString(..) called without start position')
-  local startChar = string.sub(s,startPos,startPos)
-  base.assert(startChar==[[']] or startChar==[["]],'decode_scanString called for a non-string')
-  local escaped = false
-  local endPos = startPos + 1
-  local bEnded = false
-  local stringLen = string.len(s)
-  repeat
-    local curChar = string.sub(s,endPos,endPos)
-    if not escaped then	
-      if curChar==[[\]] then
-        escaped = true
+  local quote = s:sub(startPos, startPos)
+  local chunks, pos = {}, startPos + 1
+  while true do
+    local boundary = s:find('[' .. quote .. '\\]', pos)
+    base.assert(boundary, 'Unterminated string at position ' .. startPos)
+    chunks[#chunks + 1] = s:sub(pos, boundary - 1)
+    if s:sub(boundary, boundary) == quote then return table.concat(chunks), boundary + 1 end
+    local escape = s:sub(boundary + 1, boundary + 1)
+    pos = boundary + 2
+    if escape == 'u' then
+      local code = readHex(s, pos)
+      pos = pos + 4
+      if code >= 0xD800 and code <= 0xDBFF then
+        base.assert(s:sub(pos, pos + 1) == '\\u', 'Missing low surrogate at position ' .. pos)
+        local low = readHex(s, pos + 2)
+        base.assert(low >= 0xDC00 and low <= 0xDFFF, 'Invalid low surrogate at position ' .. pos)
+        code = 0x10000 + (code - 0xD800) * 1024 + low - 0xDC00
+        pos = pos + 6
       else
-        bEnded = curChar==startChar
+        base.assert(code < 0xDC00 or code > 0xDFFF, 'Unexpected low surrogate at position ' .. pos)
       end
+      chunks[#chunks + 1] = utf8(code)
     else
-      -- If we're escaped, we accept the current character come what may
-      escaped = false
+      base.assert(escapes[escape], 'Invalid string escape at position ' .. boundary)
+      chunks[#chunks + 1] = escapes[escape]
     end
-    endPos = endPos + 1
-    base.assert(endPos <= stringLen+1, "String decoding failed: unterminated string at position " .. endPos)
-  until bEnded
-  local stringValue = 'return ' .. string.sub(s, startPos, endPos-1)
-  local stringEval = base.loadstring(stringValue)
-  base.assert(stringEval, 'Failed to load string [ ' .. stringValue .. '] in JSON4Lua.decode_scanString at position ' .. startPos .. ' : ' .. endPos)
-  return stringEval(), endPos  
+  end
 end
 
 --- Scans a JSON string skipping all whitespace from the current start position.
@@ -329,12 +333,10 @@ end
 -- @param s The string to return as a JSON encoded (i.e. backquoted string)
 -- @return The string appropriately escaped.
 function encodeString(s)
-  s = string.gsub(s,'\\','\\\\')
-  s = string.gsub(s,'"','\\"')
-  s = string.gsub(s,'\r','\\r')
-  s = string.gsub(s,'\n','\\n')
-  s = string.gsub(s,'\t','\\t')
-  return s 
+  return (s:gsub('[%z\1-\31\\"]', function(char)
+    if char == '\\' or char == '"' then return '\\' .. char end
+    return string.format('\\u%04x', string.byte(char))
+  end))
 end
 
 -- Determines whether the given Lua type is an array or a table / dictionary.

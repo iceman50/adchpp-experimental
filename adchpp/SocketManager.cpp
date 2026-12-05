@@ -390,9 +390,12 @@ public:
 		    if (!info->TLSParams.dh.empty()) {
 			    context->use_tmp_dh_file(info->TLSParams.dh);
 		    }
-		    SSL_CTX_set_min_proto_version(context->native_handle(), info->TLSParams.minVersion);
-		    if (info->TLSParams.cipherSuites13 != Util::emptyString) {
-			    SSL_CTX_set_ciphersuites(context->native_handle(), info->TLSParams.cipherSuites13.c_str());
+		    if (!SSL_CTX_set_min_proto_version(context->native_handle(), info->TLSParams.minVersion)) {
+			    throw runtime_error("Unable to set the minimum TLS version");
+		    }
+		    if (!info->TLSParams.cipherSuites13.empty() &&
+			    !SSL_CTX_set_ciphersuites(context->native_handle(), info->TLSParams.cipherSuites13.c_str())) {
+			    throw runtime_error("No configured TLS 1.3 cipher suite is available");
 		    }
 		    SSL_CTX_set_security_level(context->native_handle(), info->TLSParams.securityLevel);
 

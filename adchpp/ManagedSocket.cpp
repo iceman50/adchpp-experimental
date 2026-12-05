@@ -62,7 +62,7 @@ void ManagedSocket::write(const BufferPtr& buf, bool lowPrio /* = false */) thro
 		} else if(overflow.has_value() && *overflow + std::chrono::milliseconds(sm.getOverflowTimeout()) < time::SteadyClock::now()) {
 			disconnect(Util::REASON_WRITE_OVERFLOW);
 			return;
-		} else {
+		} else if(!overflow) {
 			overflow = time::SteadyClock::now();
 		}
 	}

@@ -121,6 +121,8 @@ public:
 		lua_pushboolean(L, i);
 
 		if(docall(3, 1) != 0) {
+			i = false;
+			cmd.setPriority(adchpp::AdcCommand::PRIORITY_IGNORE);
 			return;
 		}
 
@@ -138,6 +140,7 @@ public:
 		lua_pushboolean(L, i);
 
 		if(docall(3, 1) != 0) {
+			i = false;
 			return;
 		}
 
@@ -162,6 +165,7 @@ public:
 		lua_pushboolean(L, i);
 
 		if(docall(3, 1) != 0) {
+			i = false;
 			return;
 		}
 
