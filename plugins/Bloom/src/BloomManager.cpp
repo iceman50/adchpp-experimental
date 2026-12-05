@@ -25,6 +25,7 @@
 #include <adchpp/Util.h>
 #include <adchpp/PluginManager.h>
 #include <adchpp/Core.h>
+#include <charconv>
 
 using namespace std;
 using namespace std::placeholders;
@@ -95,39 +96,42 @@ void BloomManager::onReceive(Entity& e, AdcCommand& cmd, bool& ok) {
 
 	Client& c = *cc;
 	if(cmd.getCommand() == AdcCommand::CMD_INF && c.hasSupport(FEATURE)) {
-		size_t n = 0;
-		string tmp;
-
-		if(cmd.getParam("SF", 0, tmp)) {
-			n = adchpp::Util::toInt(tmp);
-		} else if (cmd.getParam("SS", 0, tmp)) {
-			n = adchpp::Util::toInt(e.getField("SF"));
-		}
-
-		if (n > 0) {
-			if(e.getPluginData(pendingHandle)) {
-				// Already getting a blom - we'll end up with an old bloom but there's no trivial
-				// way to avoid it...
-				// TODO Queue the blom get?
+		string count;
+		if(!cmd.getParam("SF", 0, count)) {
+			string shareSize;
+			if(!cmd.getParam("SS", 0, shareSize))
 				return;
-			}
-
-			e.clearPluginData(bloomHandle);
-
-			size_t k = HashBloom::get_k(n, h);
-			size_t m = HashBloom::get_m(n, k);
-
-			e.setPluginData(pendingHandle, new PendingItem(m, k));
-
-			AdcCommand get(AdcCommand::CMD_GET);
-			get.addParam("blom");
-			get.addParam("/");
-			get.addParam("0");
-			get.addParam(Util::toString(m/8));
-			get.addParam("BK", Util::toString(k));
-			get.addParam("BH", Util::toString(h));
-			c.send(get);
+			count = e.getField("SF");
 		}
+		uint64_t files = 0;
+		auto parsed = std::from_chars(count.data(), count.data() + count.size(), files);
+		if(parsed.ec != std::errc() || parsed.ptr != count.data() + count.size() || files == 0) {
+			e.clearPluginData(bloomHandle);
+			return;
+		}
+		if(e.getPluginData(pendingHandle)) {
+			// Finish the outstanding transfer before requesting another filter.
+			return;
+		}
+
+		e.clearPluginData(bloomHandle);
+
+		// h-bit indices can address at most 2^h bits, regardless of share size.
+		const size_t maxBits = size_t{1} << h;
+		const size_t n = static_cast<size_t>(min<uint64_t>(files, maxBits));
+		size_t k = HashBloom::get_k(n, h);
+		size_t m = static_cast<size_t>(min<uint64_t>(HashBloom::get_m(n, k), maxBits));
+
+		e.setPluginData(pendingHandle, new PendingItem(m, k));
+
+		AdcCommand get(AdcCommand::CMD_GET);
+		get.addParam("blom");
+		get.addParam("/");
+		get.addParam("0");
+		get.addParam(Util::toString(m/8));
+		get.addParam("BK", Util::toString(k));
+		get.addParam("BH", Util::toString(h));
+		c.send(get);
 	} else if(cmd.getCommand() == AdcCommand::CMD_SND) {
 		if(cmd.getParameters().size() < 4) {
 			return;
