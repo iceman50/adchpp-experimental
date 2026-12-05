@@ -103,34 +103,24 @@ void Client::onData(const BufferPtr& buf) throw() {
 			while(j < len && data[j] != '\n')
 				++j;
 
-			if(j == len) {
-				if(!buffer) {
-					if(done == 0) {
-						buffer = buf;
-					} else {
-						buffer = make_shared<Buffer>(data + done, len - done);
-					}
-				} else {
-					buffer->append(data + done, data + len);
-				}
-				return;
-			} else if(!buffer) {
-				if(done == 0 && j == len-1) {
-					buffer = buf;
-				} else {
-					buffer = make_shared<Buffer>(data + done, j - done + 1);
-				}
-			} else {
-				buffer->append(data + done, data + j + 1);
-			}
-
-			done = j + 1;
-
-			if(cm.getMaxCommandSize() > 0 && buffer->size() > cm.getMaxCommandSize()) {
+			const size_t end = j < len ? j + 1 : len;
+			const size_t chunk = end - done;
+			const size_t limit = cm.getMaxCommandSize();
+			if(limit && (chunk > limit || (buffer && buffer->size() > limit - chunk))) {
 				send(AdcCommand(AdcCommand::SEV_FATAL, AdcCommand::ERROR_PROTOCOL_GENERIC, "Command too long"));
 				disconnect(Util::REASON_MAX_COMMAND_SIZE);
 				return;
 			}
+			if(buffer) {
+				buffer->append(data + done, data + end);
+			} else if(done == 0 && end == len) {
+				buffer = buf;
+			} else {
+				buffer = make_shared<Buffer>(data + done, chunk);
+			}
+			if(j == len)
+				return;
+			done = end;
 
 			if(buffer->size() == 1) {
 				buffer.reset();

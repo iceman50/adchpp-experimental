@@ -35,6 +35,9 @@
 
 #include <cstdlib>
 #include <locale>
+#ifdef HAVE_OPENSSL
+#include <openssl/crypto.h>
+#endif
 
 namespace adchpp {
 
@@ -186,6 +189,10 @@ void ClientManager::onReceive(Entity& c, AdcCommand& cmd) throw() {
 		return;
 	}
 
+	if(cmd.getCommand() == AdcCommand::CMD_MSG && c.getState() != Entity::STATE_NORMAL) {
+		badState(c, cmd);
+		return;
+	}
 	bool ok = true;
 	signalReceive_(c, cmd, ok);
 
@@ -272,17 +279,29 @@ bool ClientManager::verifyINF(Entity& c, AdcCommand& cmd) throw() {
 	return true;
 }
 
+static bool validTigerBase32(const string& value) {
+	return value.size() == CID::BASE32_SIZE &&
+		all_of(value.begin(), value.end(), [](unsigned char ch) { return Encoder::base32Table[ch] >= 0; }) &&
+		(Encoder::base32Table[static_cast<unsigned char>(value.back())] & 7) == 0;
+}
+
 bool ClientManager::verifyPassword(Entity& c, const string& password, const ByteVector& salt,
 				   const string& suppliedHash, TigerHash&& tiger) {
-	tiger.update(&password[0], password.size());
-	tiger.update(&salt[0], salt.size());
+	if(salt.empty() || !validTigerBase32(suppliedHash))
+		return false;
+	tiger.update(password.data(), password.size());
+	tiger.update(salt.data(), salt.size());
 	uint8_t tmp[TigerHash::BYTES];
 	Encoder::fromBase32(suppliedHash.c_str(), tmp, TigerHash::BYTES);
-	if(memcmp(tiger.finalize(), tmp, TigerHash::BYTES) == 0) {
-		return true;
-	}
-
-	return false;
+	const uint8_t* expected = tiger.finalize();
+#ifdef HAVE_OPENSSL
+	return CRYPTO_memcmp(expected, tmp, sizeof(tmp)) == 0;
+#else
+	volatile uint8_t difference = 0;
+	for(size_t i = 0; i < sizeof(tmp); ++i)
+		difference |= expected[i] ^ tmp[i];
+	return difference == 0;
+#endif
 }
 
 bool ClientManager::verifyPassword(Entity& c, const string& password, const ByteVector& salt,
@@ -293,6 +312,8 @@ bool ClientManager::verifyPassword(Entity& c, const string& password, const Byte
 bool ClientManager::verifyHashedPassword(Entity& c, const ByteVector& hashedPassword, int64_t hashedPasswordLen,
 					 const ByteVector& salt, const string& suppliedHash) {
 	// hashedPassword must be in little-endian order; this code itself is endian-independent.
+	if(hashedPassword.size() != TigerHash::BYTES || hashedPasswordLen < 0 || hashedPasswordLen % 64 != 0)
+		return false;
 	uint64_t initial_res[TigerHash::BYTES/8];
 	for (auto i = 0; i < 3; ++i) {
 	    initial_res[i] = 0;
@@ -423,7 +444,7 @@ bool ClientManager::verifyCID(Entity& c, AdcCommand& cmd) throw() {
 			return false;
 		}
 
-		if(strtmp.size() != CID::BASE32_SIZE) {
+		if(!validTigerBase32(strtmp)) {
 			disconnect(c, Util::REASON_PID_CID_LENGTH, "Invalid CID length");
 			return false;
 		}
@@ -437,7 +458,7 @@ bool ClientManager::verifyCID(Entity& c, AdcCommand& cmd) throw() {
 			return false;
 		}
 
-		if(strtmp.size() != CID::BASE32_SIZE) {
+		if(!validTigerBase32(strtmp)) {
 			disconnect(c, Util::REASON_PID_CID_LENGTH, "Invalid PID length");
 			return false;
 		}
@@ -572,11 +593,10 @@ ByteVector ClientManager::enterVerify(Entity& c, bool sendData) throw() {
 	dcassert(c.getState() == Entity::STATE_IDENTIFY);
 	dcdebug("%s entering VERIFY\n", AdcCommand::fromSID(c.getSID()).c_str());
 
-	ByteVector challenge;
-	challenge.reserve(32);
-	for(int i = 0; i < 32 / 4; ++i) {
-		uint32_t r = Util::rand();
-		challenge.insert(challenge.end(), (uint8_t*) &r, 4 + (uint8_t*) &r);
+	ByteVector challenge(32);
+	if(!Util::secureRandom(challenge.data(), challenge.size())) {
+		disconnect(c, Util::REASON_BAD_STATE, "Password verification is unavailable");
+		return {};
 	}
 
 	if(sendData) {
