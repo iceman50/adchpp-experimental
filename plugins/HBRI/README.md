@@ -10,7 +10,7 @@ other family and responds with `HTCP`. Only the address observed on that
 connection is then published in the client's INF.
 
 The implementation uses single-use, 192-bit cryptographically random tokens
-with a ten-second lifetime. It remembers the secondary UDP port until
+with a configurable lifetime (20 seconds by default). It remembers the secondary UDP port until
 validation, supports post-login revalidation, rejects same-family validation
 attempts, and never blocks login while validation is in progress. A client may
 use the unspecified `I6::` or `I40.0.0.0` value to request validation; these
@@ -22,6 +22,29 @@ Configure `HBRI.xml` with the shared listening port and set `Enabled="1"`.
 Validation addresses may be configured there as IP literals or family-specific
 DNS names. DNS names are resolved once during startup and only numeric,
 correct-family endpoints are sent in `ITCP`.
+
+`TokenLifetime` (seconds, default 20, limited to 2-120) sets how long a client
+has to answer an `ITCP` challenge with `HTCP`. A missing value uses the default.
+An invalid value uses the default, and an out-of-range value is clamped; both are
+noted in the hub log, which also records the effective lifetime at startup.
+
+```xml
+<Settings Enabled="1" Port="2780" TokenLifetime="30"/>
+```
+
+### Rejected validations
+
+Every rejected `HTCP` is logged with the remote address and, when the main
+session is known, its SID. The token itself is never logged. The status code is
+`150` for all of them, except `151` for a validation over the wrong IP protocol.
+
+| Log reason | Meaning | Status text |
+|---|---|---|
+| bad request | Malformed token, plugin disabled, or wrong connection state | Invalid validation token |
+| unknown token | No such token, for example one that was already used | Invalid validation token |
+| expired | Answered after the lifetime; the age and limit are logged | Expired validation token |
+| session ended | The main session disconnected or changed | Invalid validation token |
+| wrong IP protocol | Answered over the same family as the main link | Validation received over the wrong IP protocol |
 
 The preferred listener form keeps the bind and public addresses together:
 

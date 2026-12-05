@@ -7,6 +7,21 @@ iceman50 ADCH++ changelog
 This file records changes maintained by the iceman50 ADCH++ fork. The
 upstream project history remains in changelog.txt.
 
+2026-12-05
+----------
+
+HBRI
+
+* The validation token lifetime was a fixed 10 seconds, which expired tokens for
+  clients on slow links. It is now the TokenLifetime setting in HBRI.xml, 20
+  seconds by default and limited to 2-120. An invalid or out-of-range value is
+  corrected and noted in the log, which also records the effective lifetime.
+* Rejected HBRI validations are now logged with the remote address and the main
+  session's SID (never the token), with the reason: bad request, unknown token,
+  expired (with the token's age and the limit), session ended, or wrong IP
+  protocol. An expired token now returns the status text "Expired validation
+  token"; the status code is still 150.
+
 2026-12-03
 ----------
 

@@ -123,6 +123,7 @@ def write_config(
     enabled: bool,
     ipv6_listener: bool = True,
     tls_files: tuple[Path, Path, Path, Path] | None = None,
+    token_lifetime: str | None = None,
 ) -> None:
     plugin_path = html.escape(str(BIN) + os.sep, quote=True)
     log_path = html.escape(str(directory / "adchpp.log"), quote=True)
@@ -154,8 +155,14 @@ def write_config(
     )
     (directory / "HBRI.xml").write_text(
         """<?xml version="1.0" encoding="utf-8"?>
-<HBRI><Settings Enabled="{enabled}" Address4="" Address6="" Port="{port}"/></HBRI>
-""".format(enabled=1 if enabled else 0, port=port),
+<HBRI><Settings Enabled="{enabled}" Address4="" Address6="" Port="{port}"{lifetime}/></HBRI>
+""".format(
+            enabled=1 if enabled else 0,
+            port=port,
+            lifetime=(
+                ' TokenLifetime="%s"' % token_lifetime if token_lifetime is not None else ""
+            ),
+        ),
         encoding="utf-8",
     )
 
@@ -271,26 +278,6 @@ def enabled_test(config: Path) -> None:
         )
         assert update
 
-        # Tokens have a short lifetime and a timed-out attempt can be retried
-        # with a fresh, independently generated token.
-        main.send("BINF %s I6:: U612349" % sid)
-        expired_challenge = main.until(lambda line: line.startswith("ITCP "))
-        time.sleep(10.1)
-        expired = validate(expired_challenge, socket.AF_INET6, port)
-        assert expired.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 150 ")
-        expired.close()
-        main.send("BINF %s I6:: U612350" % sid)
-        retry_challenge = main.until(lambda line: line.startswith("ITCP "))
-        retry = validate(retry_challenge, socket.AF_INET6, port)
-        assert retry.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 000 ")
-        retry.close()
-        retry_update = main.until(
-            lambda line: line.startswith("BINF " + sid + " ")
-            and named(line, "I6") == "::1"
-            and named(line, "U6") == "12350"
-        )
-        assert retry_update
-
         # A token cannot be validated over the same family as the main link.
         main.send("BINF %s I62001:db8::2" % sid)
         challenge = main.until(lambda line: line.startswith("ITCP "))
@@ -324,6 +311,95 @@ def enabled_test(config: Path) -> None:
         main.close()
     finally:
         stop_hub(process)
+
+
+def hub_log(config: Path) -> str:
+    return (config / "adchpp.log").read_text(encoding="utf-8", errors="replace")
+
+
+def lifetime_test(config: Path) -> None:
+    """A short TokenLifetime expires a token, and the client can retry."""
+    port = free_port()
+    write_config(config, port, True, token_lifetime="2")
+    process = start_hub(config, port)
+    try:
+        main = ADCConnection("127.0.0.1", port, socket.AF_INET)
+        sid, _ = main.handshake("hbri-expiry", "I6:: U612349")
+        expired_challenge = main.until(lambda line: line.startswith("ITCP "))
+        time.sleep(2.2)
+        expired = validate(expired_challenge, socket.AF_INET6, port)
+        status = expired.until(lambda line: line.startswith("ISTA "))
+        assert status.startswith("ISTA 150 "), status
+        assert "Expired" in status, status
+        expired.close()
+
+        # What the client retry does: announce intent again, get a fresh token.
+        main.send("BINF %s I6:: U612350" % sid)
+        retry_challenge = main.until(lambda line: line.startswith("ITCP "))
+        assert named(retry_challenge, "TO") != named(expired_challenge, "TO")
+        retry = validate(retry_challenge, socket.AF_INET6, port)
+        assert retry.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 000 ")
+        retry.close()
+        retry_update = main.until(
+            lambda line: line.startswith("BINF " + sid + " ")
+            and named(line, "I6") == "::1"
+            and named(line, "U6") == "12350"
+        )
+        assert retry_update
+
+        # The remaining rejection paths answer 150 with the generic text.
+        unknown = ADCConnection("::1", port, socket.AF_INET6)
+        unknown.send("HTCP TO" + "A" * 39)
+        status = unknown.until(lambda line: line.startswith("ISTA "))
+        assert status.startswith("ISTA 150 ") and "Invalid" in status, status
+        unknown.close()
+        bad = ADCConnection("::1", port, socket.AF_INET6)
+        bad.send("HTCP TOshort")
+        assert bad.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 150 ")
+        bad.close()
+        main.close()
+        time.sleep(0.2)
+        log = hub_log(config)
+        assert "Validation token lifetime is 2 seconds" in log, log
+        assert "Rejected HBRI validation (expired, age" in log and "limit 2s" in log, log
+        assert "(unknown token) from ::1" in log and "(bad request) from ::1" in log, log
+        assert named(expired_challenge, "TO") not in log
+        assert named(retry_challenge, "TO") not in log
+    finally:
+        stop_hub(process)
+
+
+def default_lifetime_test(config: Path) -> None:
+    """The default lifetime is 20 seconds: a token outlives the old 10 second limit."""
+    port = free_port()
+    write_config(config, port, True)
+    process = start_hub(config, port)
+    try:
+        main = ADCConnection("127.0.0.1", port, socket.AF_INET)
+        sid, _ = main.handshake("hbri-default", "I6::")
+        challenge = main.until(lambda line: line.startswith("ITCP "))
+        time.sleep(11)
+        validation = validate(challenge, socket.AF_INET6, port)
+        assert validation.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 000 ")
+        validation.close()
+        main.close()
+    finally:
+        stop_hub(process)
+    assert "Validation token lifetime is 20 seconds" in hub_log(config)
+
+
+def invalid_lifetime_test(config: Path) -> None:
+    """An invalid or out-of-range TokenLifetime is corrected and logged."""
+    for value, expected in (("abc", "20"), ("-5", "20"), ("1", "2"), ("500", "120")):
+        directory = config / ("lifetime-" + value.replace("-", "neg"))
+        directory.mkdir()
+        port = free_port()
+        write_config(directory, port, True, token_lifetime=value)
+        process = start_hub(directory, port)
+        stop_hub(process)
+        log = hub_log(directory)
+        assert "Validation token lifetime is %s seconds" % expected in log, (value, log)
+        assert "TokenLifetime" in log, (value, log)
 
 
 def disabled_test(config: Path) -> None:
@@ -468,6 +544,15 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="adchpp-hbri-test-") as temporary:
         root = Path(temporary)
         enabled_test(root)
+        lifetime = root / "lifetime"
+        lifetime.mkdir()
+        lifetime_test(lifetime)
+        default_lifetime = root / "default-lifetime"
+        default_lifetime.mkdir()
+        default_lifetime_test(default_lifetime)
+        invalid_lifetime = root / "invalid-lifetime"
+        invalid_lifetime.mkdir()
+        invalid_lifetime_test(invalid_lifetime)
         disabled = root / "disabled"
         disabled.mkdir()
         disabled_test(disabled)

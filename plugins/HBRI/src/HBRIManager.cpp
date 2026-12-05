@@ -32,7 +32,6 @@ const string HBRIManager::className = "HBRIManager";
 namespace {
 	const uint32_t FEATURE_HBRI = AdcCommand::toFourCC("HBRI");
 	const uint32_t CMD_TCP = AdcCommand::toCMD("TCP");
-	const long VALIDATION_TIMEOUT_SECONDS = 10;
 
 	bool boolValue(const string& value) {
 		string normalized(value);
@@ -45,7 +44,9 @@ namespace {
 	}
 }
 
-HBRIManager::HBRIManager(Core& core_) : core(core_), enabled(false) {
+HBRIManager::HBRIManager(Core& core_) : core(core_), enabled(false),
+	tokenLifetime(DEFAULT_TOKEN_LIFETIME)
+{
 	LOG(className, "Starting");
 }
 
@@ -212,6 +213,31 @@ void HBRIManager::removeAll(AdcCommand& command, const char* name) {
 	}
 }
 
+void HBRIManager::loadTokenLifetime(const string& value) {
+	tokenLifetime = DEFAULT_TOKEN_LIFETIME;
+	if(!value.empty()) {
+		bool numeric = value.size() <= 9;
+		for(size_t i = 0; numeric && i < value.size(); ++i) {
+			numeric = value[i] >= '0' && value[i] <= '9';
+		}
+		if(!numeric) {
+			LOG(className, "Invalid TokenLifetime \"" + value + "\"; using the default of " +
+				Util::toString(DEFAULT_TOKEN_LIFETIME) + " seconds");
+		} else {
+			const int parsed = Util::toInt(value);
+			if(parsed < MIN_TOKEN_LIFETIME || parsed > MAX_TOKEN_LIFETIME) {
+				tokenLifetime = parsed < MIN_TOKEN_LIFETIME ? MIN_TOKEN_LIFETIME : MAX_TOKEN_LIFETIME;
+				LOG(className, "TokenLifetime " + value + " is outside " +
+					Util::toString(MIN_TOKEN_LIFETIME) + "-" + Util::toString(MAX_TOKEN_LIFETIME) +
+					" seconds; using " + Util::toString(tokenLifetime));
+			} else {
+				tokenLifetime = parsed;
+			}
+		}
+	}
+	LOG(className, "Validation token lifetime is " + Util::toString(tokenLifetime) + " seconds");
+}
+
 bool HBRIManager::loadConfig() {
 	const string path = core.getConfigPath() + "HBRI.xml";
 	if(File::getSize(path) < 0) {
@@ -232,6 +258,7 @@ bool HBRIManager::loadConfig() {
 		address4 = xml.getChildAttrib("Address4");
 		address6 = xml.getChildAttrib("Address6");
 		port = xml.getChildAttrib("Port");
+		loadTokenLifetime(xml.getChildAttrib("TokenLifetime"));
 
 		if(!enabled) {
 			return true;
@@ -445,7 +472,7 @@ bool HBRIManager::sendChallenge(Entity& entity, Session& session) {
 
 	const bool expectV6 = !session.primaryV6;
 	const std::chrono::steady_clock::time_point expires = std::chrono::steady_clock::now() +
-		std::chrono::seconds(VALIDATION_TIMEOUT_SECONDS);
+		std::chrono::seconds(tokenLifetime);
 	pending.insert(make_pair(token, PendingValidation(&entity, expectV6, expires)));
 	session.pendingToken = token;
 
@@ -487,6 +514,24 @@ void HBRIManager::publishValidatedAddress(Entity& entity, bool v6, const string&
 	core.getClientManager().sendToAll(update.getBuffer());
 }
 
+void HBRIManager::logRejection(const Entity& entity, const string& detail, const Entity* mainEntity) {
+	const Client* client = dynamic_cast<const Client*>(&entity);
+	string message = "Rejected HBRI validation (" + detail + ") from " +
+		(client ? client->getIp() : string("unknown address"));
+	if(mainEntity) {
+		message += " for " + AdcCommand::fromSID(mainEntity->getSID());
+	}
+	LOG(className, message);
+}
+
+void HBRIManager::rejectValidation(Entity& entity, const string& status, const string& reason,
+	const string& detail, const Entity* mainEntity)
+{
+	logRejection(entity, detail, mainEntity);
+	sendStatus(entity, "150", status);
+	entity.disconnect(Util::REASON_PLUGIN, reason);
+}
+
 void HBRIManager::handleValidation(Entity& entity, AdcCommand& command, bool& ok) {
 	ok = false;
 	command.setPriority(AdcCommand::PRIORITY_IGNORE);
@@ -496,38 +541,42 @@ void HBRIManager::handleValidation(Entity& entity, AdcCommand& command, bool& ok
 		entity.getState() != Entity::STATE_PROTOCOL || !command.getParam("TO", 0, token) ||
 		!tokenValid(token))
 	{
-		sendStatus(entity, "150", "Invalid validation token");
-		entity.disconnect(Util::REASON_PLUGIN, "Invalid HBRI validation");
+		rejectValidation(entity, "Invalid validation token", "Invalid HBRI validation", "bad request");
 		return;
 	}
 
 	PendingMap::iterator validation = pending.find(token);
 	if(validation == pending.end()) {
-		sendStatus(entity, "150", "Invalid validation token");
-		entity.disconnect(Util::REASON_PLUGIN, "Invalid HBRI validation");
+		rejectValidation(entity, "Invalid validation token", "Invalid HBRI validation", "unknown token");
 		return;
 	}
 
 	Entity* mainEntity = validation->second.entity;
 	const bool expectV6 = validation->second.expectV6;
 	SessionMap::iterator session = sessions.find(mainEntity);
-	if(std::chrono::steady_clock::now() >= validation->second.expires) {
-		if(session != sessions.end() && session->second.pendingToken == token) {
+	const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+	if(now >= validation->second.expires) {
+		const long long age = static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+			now - (validation->second.expires - std::chrono::seconds(tokenLifetime))).count());
+		const bool known = session != sessions.end();
+		if(known && session->second.pendingToken == token) {
 			cancelPending(session->second);
 			session->second.wantsValidation = false;
 		} else {
 			pending.erase(validation);
 		}
-		sendStatus(entity, "150", "Invalid validation token");
-		entity.disconnect(Util::REASON_PLUGIN, "Expired HBRI validation");
+		rejectValidation(entity, "Expired validation token", "Expired HBRI validation",
+			"expired, age " + Util::toString(static_cast<int>(age)) + "s, limit " + Util::toString(tokenLifetime) + "s",
+			known ? mainEntity : 0);
 		return;
 	}
 	if(session == sessions.end() || mainEntity->getState() != Entity::STATE_NORMAL ||
 		session->second.pendingToken != token)
 	{
+		const bool known = session != sessions.end();
 		pending.erase(validation);
-		sendStatus(entity, "150", "Invalid validation token");
-		entity.disconnect(Util::REASON_PLUGIN, "Expired HBRI validation");
+		rejectValidation(entity, "Invalid validation token", "Expired HBRI validation",
+			"session ended", known ? mainEntity : 0);
 		return;
 	}
 
@@ -538,6 +587,7 @@ void HBRIManager::handleValidation(Entity& entity, AdcCommand& command, bool& ok
 	{
 		cancelPending(session->second);
 		session->second.wantsValidation = false;
+		logRejection(entity, "wrong IP protocol", mainEntity);
 		sendStatus(entity, "151", "Validation received over the wrong IP protocol");
 		entity.disconnect(Util::REASON_PLUGIN, "Invalid HBRI protocol");
 		return;

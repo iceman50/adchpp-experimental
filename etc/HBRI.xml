@@ -9,6 +9,12 @@
 	Example:
 	<Settings Enabled="1" Address4="hub-v4.example.org"
 		Address6="hub-v6.example.org" Port="2780"/>
+
+	TokenLifetime is how many seconds a client has to open the validation
+	connection after the hub sends its challenge. The default is 20 and the
+	value is limited to 2-120. Raise it for clients on slow or distant links;
+	a missing or invalid value uses the default and is noted in the hub log.
+	Example: <Settings Enabled="1" Port="2780" TokenLifetime="30"/>
 	-->
 	<Settings Enabled="0" Address4="" Address6="" Port=""/>
 </HBRI>

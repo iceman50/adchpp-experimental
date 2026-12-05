@@ -46,6 +46,10 @@ private:
 	typedef std::unordered_map<std::string, PendingValidation> PendingMap;
 
 	bool loadConfig();
+	void loadTokenLifetime(const std::string& value);
+	void logRejection(const Entity& entity, const std::string& detail, const Entity* mainEntity);
+	void rejectValidation(Entity& entity, const std::string& status, const std::string& reason,
+		const std::string& detail, const Entity* mainEntity = 0);
 	void onReceive(Entity& entity, AdcCommand& command, bool& ok);
 	void onState(Entity& entity, int oldState);
 	void onDisconnected(Entity& entity, Util::Reason reason, const std::string& info);
@@ -76,12 +80,17 @@ private:
 	std::string address4;
 	std::string address6;
 	std::string port;
+	int tokenLifetime;
 	SessionMap sessions;
 	PendingMap pending;
 
 	ClientManager::SignalReceive::ManagedConnection receiveConnection;
 	ClientManager::SignalState::ManagedConnection stateConnection;
 	ClientManager::SignalDisconnected::ManagedConnection disconnectedConnection;
+
+	static constexpr int DEFAULT_TOKEN_LIFETIME = 20;
+	static constexpr int MIN_TOKEN_LIFETIME = 2;
+	static constexpr int MAX_TOKEN_LIFETIME = 120;
 
 	static const std::string className;
 };
