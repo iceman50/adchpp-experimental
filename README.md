@@ -67,12 +67,24 @@ cp -r ../../../../etc/. config/
 ./adchppd -c ./config
 ```
 
+## First-time setup
+
+`Setup.cmd` (in the program folder of a Windows install, `windows/Setup.cmd` in
+the source tree) and `linux/setup.sh` ask for every hub, network, TLS, plugin and
+policy option, write the configuration files, and create the first
+administrator. They include an IP helper that analyzes your IPv4 and IPv6
+addresses and says whether HBRI makes sense for your network. Answers can also
+come from a file, for unattended setups. See
+[docs/first_time_setup.md](docs/first_time_setup.md).
+
 The upstream ADCH++ releases are available from
 [SourceForge](https://sourceforge.net/projects/adchpp); the experimental
 version is built from this repository.
 
 ## Documentation
 
+- [First-time setup](docs/first_time_setup.md): the setup wizard, the IP helper
+  and every answer key.
 - [Basic guide](docs/user_guide/basic_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/basic_guide.html)):
   setup for beginners, including platform notes, dependencies, and hub setup.
 - [Expert guide](docs/user_guide/expert_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/expert_guide.html)):

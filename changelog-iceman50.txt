@@ -10,6 +10,35 @@ upstream project history remains in changelog.txt.
 2026-12-05
 ----------
 
+First-time setup
+
+* New interactive setup scripts, windows/Setup.ps1 (with Setup.cmd) and
+  linux/setup.sh. They ask for the hub, network, TLS, plugin, Lua script and policy
+  options, write adchpp.xml, Script.xml, HBRI.xml, RTF0.xml, BBS0.xml,
+  settings.txt, the text files and the first administrator account, and back up
+  every file they replace. Answers can be supplied in a key=value file for
+  unattended setups. See docs/first_time_setup.md.
+* The setup scripts include an IP helper: it classifies the local IPv4 and IPv6
+  addresses (private, carrier-grade NAT, public, unique-local, global, temporary),
+  optionally looks up the public addresses, checks DNS names, and says whether
+  HBRI makes sense. It is also available on its own (-IpHelper / --ip-helper).
+
+Hardening
+
+* A client that stops reading is now disconnected after OverflowTimeout. The
+  overflow timer was restarted on every write, so such a client was never dropped
+  and its queue kept growing.
+* An error inside a Lua handler now drops the command instead of letting it
+  through, and access.lua stops handling a MSG at the first handler that rejects it.
+* json.lua decodes \u escapes and surrogate pairs, rejects bad escapes, no longer
+  runs Lua code to read numbers and strings, and escapes control characters when
+  encoding.
+* The hub refuses to start a TLS listener if the minimum protocol version or the
+  TLS 1.3 cipher suites cannot be applied, and the TLS protocol version bounds
+  check in adchppd was corrected.
+* FirstReg is now a PowerShell script that does not paste typed input into JSON
+  or shell strings.
+
 HBRI
 
 * The validation token lifetime was a fixed 10 seconds, which expired tokens for
