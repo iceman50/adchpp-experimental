@@ -45,7 +45,11 @@ FunctionEnd
 !insertmacro MUI_PAGE_INSTFILES
 ; Finish page
 !define MUI_FINISHPAGE_SHOWREADME "$INSTDIR\README.md"
-!define MUI_FINISHPAGE_RUN "$INSTDIR\adchppd.exe"
+!ifdef WITH_MANAGER
+  !define MUI_FINISHPAGE_RUN "$INSTDIR\adchpp-manager.exe"
+!else
+  !define MUI_FINISHPAGE_RUN "$INSTDIR\adchppd.exe"
+!endif
 !insertmacro MUI_PAGE_FINISH
 
 ; Uninstaller pages
@@ -61,7 +65,11 @@ FunctionEnd
 
 Name "${PRODUCT_NAME}"
 RequestExecutionLevel admin
-OutFile "build\experimental\ADCHPP-experimental-mingw-x64-setup.exe"
+!ifdef WITH_MANAGER
+  OutFile "build\experimental\ADCHPP-experimental-mingw-x64-manager-setup.exe"
+!else
+  OutFile "build\experimental\ADCHPP-experimental-mingw-x64-setup.exe"
+!endif
 InstallDir "$PROGRAMFILES64\${PRODUCT_NAME}"
 InstallDirRegKey HKLM "${PRODUCT_DIR_REGKEY}" "InstallDir"
 ShowInstDetails show
@@ -72,6 +80,9 @@ Section "MainSection" SEC01
   SetOverwrite on
   !insertmacro AppBinary "adchpp.dll"
   !insertmacro AppBinary "adchppd.exe"
+  !ifdef WITH_MANAGER
+    !insertmacro AppBinary "adchpp-manager.exe"
+  !endif
   !insertmacro AppBinary "alua.dll"
   !insertmacro AppBinary "Bloom.dll"
   !insertmacro AppBinary "BBS0.dll"
@@ -100,6 +111,9 @@ Section "MainSection" SEC01
   File "windows\Setup.ps1"
   CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\adchppd.exe"
   CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
+  !ifdef WITH_MANAGER
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Manager.lnk" "$INSTDIR\adchpp-manager.exe"
+  !endif
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Help.lnk" "$INSTDIR\README.md"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\First-time setup.lnk" "$INSTDIR\Setup.cmd" "" "" "" SW_SHOWNORMAL "" "Interactive configuration wizard"
   CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\Install ADCH++ as windows service.lnk" "$INSTDIR\adchppd.exe" "-i adchppd-experimental"
@@ -133,7 +147,6 @@ Section "MainSection" SEC01
   !endif
   File "docs\user_guide\*.txt"
   File "docs\lua_api\*.txt"
-  File "docs\first_time_setup.md"
   SetOutPath "$INSTDIR\Docs\images"
   File "docs\user_guide\images\*.png"
   SetOutPath "$INSTDIR\Docs\images\icons"
@@ -245,6 +258,7 @@ Section Uninstall
   Delete "$INSTDIR\${PRODUCT_NAME}.url"
   Delete "$INSTDIR\adchpp.dll"
   Delete "$INSTDIR\adchppd.exe"
+  Delete "$INSTDIR\adchpp-manager.exe"
   Delete "$INSTDIR\alua.dll"
   Delete "$INSTDIR\Bloom.dll"
   Delete "$INSTDIR\BBS0.dll"
@@ -294,6 +308,7 @@ Section Uninstall
 
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall.lnk"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++.lnk"
+  Delete "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Manager.lnk"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\Website.lnk"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\ADCH++ Help.lnk"
   Delete "$SMPROGRAMS\${PRODUCT_NAME}\First-time setup.lnk"

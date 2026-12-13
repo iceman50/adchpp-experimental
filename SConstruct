@@ -149,6 +149,9 @@ opts.AddVariables(
     ("lua", "Path to the lua binary", "lua"),
     BoolVariable("systemlua", "Try to use the system lua libraries", "no"),
     ("asio_include", "Standalone Asio include directory containing asio.hpp", ""),
+    BoolVariable("manager", "Build the native Windows hub manager (MinGW-w64 x64)", "no"),
+    ("libdwt", "LibDWT source tree with staged MinGW-w64 library", "../LibDWT"),
+    ("json_include", "Include directory containing nlohmann/json.hpp", ""),
     BoolVariable("docs", "Build docs (requires asciidoc)", "no"),
 )
 
@@ -327,6 +330,11 @@ if "Script" in env["plugins"] or "lua" in env["langs"]:
 if mingw_x64:
     env.Prepend(LIBPATH=[runtime_dir])
 dev.build("adchppd/")
+
+if env["manager"]:
+    if not mingw_x64:
+        raise Exception("The Windows manager needs tools=mingw arch=x64")
+    dev.build("windows/manager/")
 
 # Library wrappers
 dev.build("swig/")

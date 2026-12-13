@@ -1,0 +1,39 @@
+# Copyright (C) 2026 iceman50. GPL-3.0-or-later.
+import sys
+
+Import("dev source_path")
+
+env, target, sources = dev.prepare_build(source_path, "adchpp-manager")
+root = Dir("#")
+libdwt = root.Dir(env["libdwt"])
+library = libdwt.File("Builds/MinGW-w64/" + env["mode"].capitalize() + "/libdwt.a")
+build = Dir(dev.get_build_path(source_path))
+
+# This is a standalone application. Do not use the daemon's import libraries
+# for the GNU runtime or require a running hub to read configuration files.
+env.Replace(LIBPATH=[], CPPDEFINES=[
+    "UNICODE", "_UNICODE", "NOMINMAX", "WIN32_LEAN_AND_MEAN",
+    "WINVER=0x0601", "_WIN32_WINNT=0x0601", "_WIN32_IE=0x0A00",
+    "NDEBUG" if env["mode"] == "release" else "_DEBUG",
+])
+env.Replace(CPPPATH=[libdwt.Dir("dwt/include"), build])
+if env["json_include"]:
+    env.Append(CPPPATH=[root.Dir(env["json_include"])])
+env.Append(LINKFLAGS=["-mwindows", "-static"])
+if env["mode"] == "release":
+    env.Append(LINKFLAGS=["-s"])
+env.Replace(LIBS=[library, "iphlpapi", "ws2_32", "comctl32", "dwmapi", "gdi32",
+                  "shlwapi", "ole32", "oleaut32", "uuid", "shell32", "comdlg32",
+                  "advapi32", "uxtheme"])
+
+scripts = [root.File("plugins/Script/examples/" + name + ".lua")
+           for name in ("access", "access.bot", "access.guard", "history")]
+catalog = env.Command(build.File("Catalog.inc"), [File("catalog.py")] + scripts +
+                      root.Dir("etc").glob("*.xml"), '"$PYTHON" $SOURCES $TARGET',
+                      PYTHON=sys.executable)
+env.Depends(build.File("Config.o"), catalog)
+res = env.RES(dev.get_sources(source_path, "resources.rc"))
+env.Depends(res, [File("manager.manifest"), root.File("adchppd/res/adchppd.ico")])
+ret = env.Program(target, sources + [res])
+env.Alias("windows-manager", ret)
+Return("ret")
