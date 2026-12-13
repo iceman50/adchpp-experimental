@@ -33,9 +33,7 @@ int opt_meth_setoption(lua_State *L, p_opt opt, p_socket ps)
     while (opt->name && strcmp(name, opt->name))
         opt++;
     if (!opt->func) {
-        char msg[45];
-        sprintf(msg, "unsupported option `%.35s'", name);
-        luaL_argerror(L, 2, msg);
+        return luaL_argerror(L, 2, lua_pushfstring(L, "unsupported option `%s'", name));
     }
     return opt->func(L, ps);
 }
