@@ -43,7 +43,7 @@ public:
 
 	virtual int getVersion() { return 0; }
 
-	void load();
+	bool load();
 
 	static const std::string className;
 private:

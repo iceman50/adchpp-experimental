@@ -66,6 +66,12 @@ function unloaded() event("U") end
                     probe.sendall(b"HSUP ADBASE ADTIGR\n")
                     with probe.makefile("rb") as response:
                         assert response.readline().startswith(b"ISUP ")
+            # A failed reload must never leave the daemon serving clients
+            # with its configured scripts missing.
+            (directory / "lifecycle.lua").write_text("error('reload failed')")
+            client.send(f"BMSG {client.sid} +reload")
+            assert process.wait(timeout=5) == 0
+            wait_for_events(events, "LU" * 21)
         finally:
             client.close()
     finally:
@@ -75,4 +81,4 @@ function unloaded() event("U") end
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         run(Path(directory))
-    print("Lua script reload and SWIG ownership tests passed")
+    print("Lua reload, failure shutdown and SWIG ownership tests passed")

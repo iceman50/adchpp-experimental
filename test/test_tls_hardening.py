@@ -95,6 +95,8 @@ class Hub:
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
+                if not expect_listener and self.process.returncode != 0:
+                    break
                 raise AssertionError("hub exited during startup:\n" + self.process.stdout.read())
             if self.log_text().find("Listening on") >= 0 or self.log_text().find("Unable to bind listener") >= 0:
                 break
@@ -285,6 +287,7 @@ def main() -> int:
         def no_listener(hub: Hub) -> None:
             check(not hub.listening, "a listener with an invalid value started")
             check("Unable to bind listener" in hub.log_text(), "the log doesn't say why", hub.log_text())
+            check(hub.process.wait(timeout=3) != 0, "startup failure returned success")
 
         run("an invalid Groups value stops the listener", tls_files, 'Groups="NOTAGROUP"', no_listener, False)
         run("an invalid CipherSuites1_2 value stops the listener", tls_files, 'CipherSuites1_2="NOSUCHCIPHER"', no_listener, False)

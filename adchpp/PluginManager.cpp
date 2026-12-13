@@ -65,10 +65,19 @@ void PluginManager::attention(const function<void()>& f) {
 	core.addJob(f);
 }
 
-void PluginManager::load() {
+void PluginManager::afterLoad(const function<bool()>& initialize) {
+	initializers.push_back(initialize);
+}
+
+bool PluginManager::load() {
 	for(StringIter i = plugins.begin(); i != plugins.end(); ++i) {
-		loadPlugin(*i + PLUGIN_EXT);
+		if(!loadPlugin(*i + PLUGIN_EXT)) return false;
 	}
+	auto pending = std::move(initializers);
+	for(const auto& initialize : pending) {
+		if(!initialize()) return false;
+	}
+	return true;
 }
 
 bool PluginManager::loadPlugin(const string& file) {
@@ -117,6 +126,7 @@ bool PluginManager::loadPlugin(const string& file) {
 }
 
 void PluginManager::shutdown() {
+	initializers.clear();
 	registry.clear();
 
 	for(PluginList::reverse_iterator i = active.rbegin(); i != active.rend(); ++i)

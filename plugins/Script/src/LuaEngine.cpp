@@ -84,21 +84,16 @@ LuaEngine::~LuaEngine() {
 	}
 }
 
-/// @todo lambda
-void LuaEngine::loadScript_(const string& path, const string& filename, LuaScript* script) {
-	script->loadFile(path, filename);
-	scripts.push_back(script);
-}
-
 Script* LuaEngine::loadScript(const string& path, const string& filename, const ParameterMap&) {
 	setScriptPath(l, File::makeAbsolutePath(path));
 
 	if(call("loading", filename))
 		return 0;
 
-	LuaScript* script = new LuaScript(this);
-	core.getPluginManager().attention(std::bind(&LuaEngine::loadScript_, this, path, filename, script));
-	return script;
+	auto script = std::make_unique<LuaScript>(this);
+	if(!script->loadFile(path, filename)) return nullptr;
+	scripts.push_back(script.get());
+	return script.release();
 }
 
 void LuaEngine::unloadScript(Script* s, bool force) {

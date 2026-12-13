@@ -21,6 +21,7 @@
 
 #include "LuaEngine.h"
 
+#include <adchpp/Core.h>
 #include <adchpp/File.h>
 #include <adchpp/LogManager.h>
 #include <adchpp/Util.h>
@@ -48,34 +49,35 @@ LuaScript::LuaScript(Engine* engine) : Script(engine) {
 }
 
 LuaScript::~LuaScript() {
-	getEngine()->call("unloaded", filename);
+	if(!filename.empty()) getEngine()->call("unloaded", filename);
 }
 
-void LuaScript::loadFile(const string& path, const string& filename_) {
-	filename = filename_;
+bool LuaScript::loadFile(const string& path, const string& filename_) {
+	auto engine = getEngine();
 	char old_dir[MAX_PATH];
-	if(!getcwd(old_dir, MAX_PATH)) {
-		old_dir[0] = 0;
+	const auto absPath = File::makeAbsolutePath(path);
+	if(!getcwd(old_dir, MAX_PATH) || chdir(absPath.c_str()) != 0) {
+		LOGC(engine->core, className, "Cannot enter script directory " + absPath);
+		return false;
 	}
 
-	auto absPath = File::makeAbsolutePath(path);
-	if(chdir(absPath.c_str()) != 0) {
-		//LOG(className, "Unable to change to directory " + absPath);
-	} else {
-		int error = luaL_loadfile(getEngine()->l, filename.c_str()) || lua_pcall(getEngine()->l, 0, 0, 0);
-
-		if(error) {
-			fprintf(stderr, "Error loading file: %s\n", lua_tostring(getEngine()->l, -1));
-			//LOG(className, string("Error loading file: ") + lua_tostring(getEngine()->l, -1));
-		} else {
-			//LOG(className, "Loaded " + filename);
-			getEngine()->call("loaded", filename);
-		}
-
-		if(old_dir[0]) {
-			chdir(old_dir);
-		}
+	auto state = engine->l;
+	const int error = luaL_loadfile(state, filename_.c_str()) || lua_pcall(state, 0, 0, 0);
+	if(!error) {
+		filename = filename_;
+		engine->call("loaded", filename);
 	}
+	if(chdir(old_dir) != 0) {
+		LOGC(engine->core, className, "Cannot restore working directory");
+		return false;
+	}
+	if(error) {
+		const char* detail = lua_tostring(state, -1);
+		LOGC(engine->core, className, "Failed loading " + filename_ + ": " + (detail ? detail : "Lua error"));
+		lua_pop(state, 1);
+		return false;
+	}
+	return true;
 }
 
 void LuaScript::getStats(string& str) const {

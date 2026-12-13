@@ -35,6 +35,8 @@ public:
 
 	ADCHPP_DLL static shared_ptr<Core> create(const std::string &configPath);
 
+	/** Bind listeners and initialize configured plugins before reporting readiness. */
+	ADCHPP_DLL void prepare();
 	ADCHPP_DLL void run();
 
 	ADCHPP_DLL void shutdown();
@@ -91,6 +93,7 @@ private:
 	std::string configPath;
 	std::time_t startTime;
 	time::SteadyClock::time_point startedAt;
+	bool prepared = false;
 };
 
 }

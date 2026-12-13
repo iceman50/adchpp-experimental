@@ -23,11 +23,18 @@
 #include <adchpp/version.h>
 #include <adchpp/File.h>
 #include <adchpp/Core.h>
+#include <adchpp/SocketManager.h>
 #include <adchpp/shared_ptr.h>
 
+#include <asio/signal_set.hpp>
 #include <signal.h>
 #include <limits.h>
 #include <locale.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#ifdef __linux__
+#include <sys/file.h>
+#endif
 
 #include "adchppd.h"
 
@@ -37,57 +44,6 @@ using namespace adchpp;
 static FILE* pidFile;
 static string pidFileName;
 static bool asdaemon = false;
-static shared_ptr<Core> core;
-
-static void installHandler();
-
-void breakHandler(int) {
-	if(core) {
-		core->shutdown();
-	}
-
-	installHandler();
-}
-
-static void init() {
-	// Ignore SIGPIPE...
-	struct sigaction sa = { 0 };
-
-	sa.sa_handler = SIG_IGN;
-
-	sigaction(SIGPIPE, &sa, NULL);
-	sigaction(SIGHUP, &sa, NULL);
-
-	sigset_t mask;
-
-	sigfillset(&mask); /* Mask all allowed signals, the other threads should inherit
-					   this... */
-	sigdelset(&mask, SIGCONT);
-	sigdelset(&mask, SIGFPE);
-	sigdelset(&mask, SIGILL);
-	sigdelset(&mask, SIGSEGV);
-	sigdelset(&mask, SIGBUS);
-	sigdelset(&mask, SIGINT);
-	sigdelset(&mask, SIGTRAP);
-	pthread_sigmask(SIG_SETMASK, &mask, NULL);
-
-	installHandler();
-
-	if(pidFile != NULL) {
-		fprintf(pidFile, "%d", (int)getpid());
-		fflush(pidFile);
-	}
-
-	loadXML(*core, File::makeAbsolutePath(core->getConfigPath(), "adchpp.xml"));
-}
-
-static void installHandler() {
-	struct sigaction sa = { 0 };
-
-	sa.sa_handler = breakHandler;
-
-	sigaction(SIGINT, &sa, NULL);
-}
 
 static void uninit() {
 	if(!asdaemon)
@@ -101,80 +57,83 @@ static void uninit() {
 		unlink(pidFileName.c_str());
 }
 
-#include <fcntl.h>
-
-static void daemonize() {
+static int daemonize() {
+	// Keep the original process alive until listeners, plugins and the PID file
+	// are ready. EOF without the ready byte means startup failed in a child.
+	int status[2];
+	if(pipe(status) < 0)
+		throw Exception("Cannot create daemon startup pipe");
 	switch(fork()) {
 	case -1:
-		fprintf(stderr, "First fork failed: %s\n", strerror(errno));
-		exit(5);
-	case 0: break;
-	default: _exit(0);
+		throw Exception("First fork failed");
+	case 0:
+		close(status[0]);
+		break;
+	default: {
+		close(status[1]);
+		char ready;
+		ssize_t count;
+		do {
+			count = read(status[0], &ready, 1);
+		} while(count < 0 && errno == EINTR);
+		close(status[0]);
+		_exit(count == 1 && ready == 1 ? 0 : 1);
+	}
 	}
 
-	if(setsid() < 0) {
-		fprintf(stderr, "setsid failed: %s\n", strerror(errno));
-		exit(6);
-	}
+	if(setsid() < 0) throw Exception("setsid failed");
 
 	switch(fork()) {
-		case -1:
-			fprintf(stderr, "Second fork failed: %s\n", strerror(errno));
-			exit(7);
+		case -1: throw Exception("Second fork failed");
 		case 0: break;
-		default: exit(0);
+		default: _exit(0);
 	}
 
-	chdir("/");
-	close(0);
-	close(1);
-	close(2);
-	open("/dev/null", O_RDWR);
-	dup(0); dup(0);
+	if(chdir("/") < 0) throw Exception("Cannot change to /");
+	const int nullFd = open("/dev/null", O_RDWR);
+	if(nullFd < 0 || dup2(nullFd, STDIN_FILENO) < 0 || dup2(nullFd, STDOUT_FILENO) < 0)
+		throw Exception("Cannot redirect daemon input and output");
+	if(nullFd > STDERR_FILENO) close(nullFd);
+	return status[1];
 }
 
-#include <sys/wait.h>
+static void runHub(const string& configPath, int startupFd) {
+	auto core = Core::create(configPath);
+	// Register after daemonizing. Asio dispatches shutdown on the hub thread,
+	// outside the POSIX signal handler, including during TLS handshakes.
+	asio::signal_set signals(core->getSocketManager().getExecutor(), SIGINT, SIGTERM);
+	signals.async_wait([&](const std::error_code& error, int) {
+		if(!error) core->shutdown();
+	});
+	sigset_t stopSignals;
+	sigemptyset(&stopSignals);
+	sigaddset(&stopSignals, SIGINT);
+	sigaddset(&stopSignals, SIGTERM);
+	const int error = pthread_sigmask(SIG_UNBLOCK, &stopSignals, nullptr);
+	if(error) throw Exception(strerror(error));
 
-static void runDaemon(const string& configPath) {
-	daemonize();
-
-	try {
-		core = Core::create(configPath);
-
-		init();
-
-		core->run();
-
-		core.reset();
-	} catch(const adchpp::Exception& e) {
-		fprintf(stderr, "Failed to start: %s\n", e.what());
+	prepareHub(*core);
+	if(pidFile && (fprintf(pidFile, "%d\n", (int)getpid()) < 0 || fflush(pidFile) != 0))
+		throw Exception("Failed to write PID file");
+	if(startupFd >= 0) {
+		// Retain stderr for diagnostics until startup has succeeded.
+		if(dup2(STDOUT_FILENO, STDERR_FILENO) < 0)
+			throw Exception("Cannot redirect daemon errors");
+		const char ready = 1;
+		ssize_t count;
+		do {
+			count = write(startupFd, &ready, 1);
+		} while(count < 0 && errno == EINTR);
+		close(startupFd);
+		if(count != 1) throw Exception("Cannot report daemon startup");
+	} else {
+		printf("%s running, press ctrl-c to exit...\n", versionString.c_str());
 	}
-
-	uninit();
-}
-
-static void runConsole(const string& configPath) {
-	printf("Starting."); fflush(stdout);
-
-	try {
-		core = Core::create(configPath);
-
-		printf("."); fflush(stdout);
-		init();
-
-		printf(".\n%s running, press ctrl-c to exit...\n", versionString.c_str());
-		core->run();
-
-		core.reset();
-	} catch(const Exception& e) {
-		fprintf(stderr, "\nFATAL: Can't start ADCH++: %s\n", e.what());
-	}
-
-	uninit();
+	core->run();
 }
 
 static void printUsage() {
-	printf("Usage: adchpp [[-c <configdir>] [-d]] | [-v] | [-h]\n");
+	printf("Usage: adchppd [-c <configdir>] [-d] [-p <pid-file>] | [-v] | [-h]\n");
 }
 
 int main(int argc, char* argv[]) {
@@ -230,6 +189,26 @@ int main(int argc, char* argv[]) {
 		}
 	}
 
+	// Protect files created by the daemon and Lua, even without a service unit.
+	umask(0077);
+	signal(SIGPIPE, SIG_IGN);
+	signal(SIGHUP, SIG_IGN);
+	if(asdaemon) {
+		// Do not let a lock, PID file or pipe occupy a closed standard descriptor.
+		for(int fd = 0; fd <= STDERR_FILENO; ++fd) {
+			if(fcntl(fd, F_GETFD) < 0 && errno == EBADF && open("/dev/null", O_RDWR) != fd)
+				return 1;
+		}
+	}
+#ifdef __linux__
+	// Hold the same directory lock as the offline editor. This also covers
+	// aliases of the path and prevents a second writer before PID creation.
+	const int configLock = open(configPath.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if(configLock == -1 || flock(configLock, LOCK_EX | LOCK_NB) == -1) {
+		fprintf(stderr, "Cannot lock configuration directory %s: %s\n", configPath.c_str(), strerror(errno));
+		return 1;
+	}
+#endif
 	if(!pidFileName.empty()) {
 		pidFileName = File::makeAbsolutePath(configPath, pidFileName);
 		pidFile = fopen(pidFileName.c_str(), "w");
@@ -239,9 +218,16 @@ int main(int argc, char* argv[]) {
 		}
 	}
 
-	if(asdaemon) {
-		runDaemon(configPath);
-	} else {
-		runConsole(configPath);
+	int result = 0;
+	try {
+		runHub(configPath, asdaemon ? daemonize() : -1);
+	} catch(const std::exception& e) {
+		fprintf(stderr, "FATAL: Can't run ADCH++: %s\n", e.what());
+		result = 1;
 	}
+	uninit();
+#ifdef __linux__
+	close(configLock);
+#endif
+	return result;
 }

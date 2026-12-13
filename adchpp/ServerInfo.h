@@ -74,7 +74,7 @@ struct ServerInfo {
 	private:
 		friend struct ServerInfo;
 		bool secure() const {
-			return !cert.empty() && !pkey.empty() && !trustedPath.empty();
+			return !cert.empty() && !pkey.empty();
 		}
 	} TLSParams;
 	bool secure() const { return TLSParams.secure(); }

@@ -88,11 +88,11 @@
 		<Server Port="2780" BindAddress4="0.0.0.0" BindAddress6="::"
 			HubAddress4="192.0.2.10" HubAddress6="2001:db8::10"/>
 
-		To create secure connections, set TLS="1" and define the following (preferably absolute)
-		paths: Certificate, PrivateKey, TrustedPath. DHParams is optional: it is only used by TLS 1.2
-		cipher suites with a finite-field Diffie-Hellman key exchange (DHE), and the default cipher
-		suites have none. An example secure server setting:
-		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/"/>
+		Use TLS="1" with Certificate and PrivateKey to enable server TLS. Prefer absolute paths.
+		Omitting TLS or using TLS="0" selects plaintext. Any other flag stops startup.
+		TrustedPath is a legacy option. ADCH++ does not authenticate client certificates.
+		DHParams is optional and only used by TLS 1.2 suites with finite-field Diffie-Hellman (DHE).
+		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem"/>
 
 		Simple OpenSSL commands to generate files used for secure connections:
 		openssl genrsa -out privkey.pem 2048
@@ -107,7 +107,7 @@
 		ADCH++ requires TLS protocol version 1.2 or later by default. To change this and other
 		TLS connection parameters you can optionally define the following settings: 
 
-		MinVersion, minumum TLS protocol version. Values: 0 => 1.0; 1 => 1.1; 2 => 1.2; 3 -> 1.3.
+		MinVersion selects the minimum TLS version. Values 0, 1, 2 and 3 select TLS 1.0, 1.1, 1.2 and 1.3 respectively.
 		Default = 2
 		SecurityLevel, connection security level. Values: 0...5. Default = 1. More information : https://www.openssl.org/docs/man1.1.1/man3/SSL_CTX_get_security_level.html
 		CipherSuites1_3, List of TLSv1.3 ciphersuite names in order of preference. More information : https://www.openssl.org/docs/man1.1.1/man3/SSL_CTX_set_ciphersuites.html
@@ -122,20 +122,16 @@
 		The hub logs a summary of the TLS versions and groups clients negotiated once an hour.
 
 		An example of secure server with non-default TLS connection parameters:
-		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" TrustedPath="certs/trusted/" MinVersion="3" SecurityLevel="2" 
+		<Server Port="2780" TLS="1" Certificate="certs/cacert.pem" PrivateKey="certs/privkey.pem" MinVersion="3" SecurityLevel="2"
 		CipherSuites1_3="TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"/>
 		-->
 		<Server Port="2780"/>
 	</Servers>
 
-	<!-- Instead of scripts, ADCH++ uses plugins. Plugins can do the same work
-		 as scripts, are more difficult to write, but when it comes to performance,
-		 the difference between the two is absurd. This way, it's also possible to
-		 write a script plugin, enabling people to choose their own script language,
-		 if someone's written a script plugin for it. You must specify the path to your
-		 plugins. In linux default place it looks for the plugin path is /home/<username>/adchpp/ -->
-		 
-	<!--Plugins Path="~/adchpp/"-->
+	<!-- Each listed plugin must load before startup succeeds. The Script plugin
+		 also requires Script.xml and the scripts it lists. On Linux the default
+		 plugin directory is the one containing adchppd. For a different location,
+		 use an absolute path such as <Plugins Path="/opt/adchpp/plugins/">. -->
 	
 	<Plugins>
 		<!-- This plugins provides the scripting support. -->

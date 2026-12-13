@@ -29,7 +29,7 @@ public:
 	LuaScript(Engine* engine);
 	virtual ~LuaScript();
 
-	void loadFile(const std::string& path, const std::string& filename);	
+	bool loadFile(const std::string& path, const std::string& filename);
 	
 	void getStats(std::string& str) const;
 	

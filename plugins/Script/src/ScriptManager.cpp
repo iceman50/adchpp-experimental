@@ -53,11 +53,12 @@ void ScriptManager::clearEngines() {
 	engines.clear();
 }
 
-void ScriptManager::load() {
+bool ScriptManager::load() {
 	try {
 		SimpleXML xml;
 
 		xml.fromXML(File(core.getConfigPath() + "Script.xml", File::READ).read());
+		if(xml.getChildName() != "ScriptPlugin") throw ScriptException("Expected ScriptPlugin in Script.xml");
 		xml.stepIn();
 		while(xml.findChild("Engine")) {
 			const std::string& scriptPath = xml.getChildAttrib("scriptPath");
@@ -66,26 +67,30 @@ void ScriptManager::load() {
 			if(language.empty() || language == "lua") {
 				engines.push_back(std::unique_ptr<LuaEngine>(new LuaEngine(core)));
 			} else {
-				LOG(className, "Unrecognized language " + language);
-				continue;
+				throw ScriptException("Unrecognized language " + language);
 			}
 
 			xml.stepIn();
 			while(xml.findChild("Script")) {
-				engines.back()->loadScript(scriptPath, xml.getChildData(), ParameterMap());
+				if(!engines.back()->loadScript(scriptPath, xml.getChildData(), ParameterMap()))
+					throw ScriptException("Unable to load " + xml.getChildData());
 			}
 			xml.stepOut();
 		}
 		xml.stepOut();
 	} catch(const Exception& e) {
 		LOG(className, "Failed to load settings: " + e.getError());
-		return;
+		return false;
 	}
+	return true;
 }
 
 void ScriptManager::reload() {
 	clearEngines();
-	load();
+	if(!load()) {
+		LOG(className, "Stopping the hub because the configured scripts could not be reloaded");
+		core.shutdown();
+	}
 }
 
 void ScriptManager::onReload(Entity& c) {

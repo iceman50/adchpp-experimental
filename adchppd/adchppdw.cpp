@@ -26,6 +26,7 @@
 #include <adchpp/shared_ptr.h>
 
 #include "adchppd.h"
+#include "../windows/ConfigUse.h"
 
 #include <locale.h>
 
@@ -102,7 +103,7 @@ static void init() {
 	//else
 		//LOG(modName, versionString + " started from console");
 
-	loadXML(*core, File::makeAbsolutePath(core->getConfigPath(), "adchpp.xml"));
+	prepareHub(*core);
 }
 
 static void uninit() {
@@ -158,17 +159,13 @@ static void WINAPI serviceStart(DWORD, TCHAR* argv[]) {
 		core = Core::create(configPath);
 
 		init();
-	} catch(const adchpp::Exception& e) {
-		//LOG(modName, "Failed to start: " + e.getError());
-	}
-
-	ss.dwCurrentState = SERVICE_RUNNING;
-	SetServiceStatus(ssh, &ss);
-
-	try {
+		ss.dwCurrentState = SERVICE_RUNNING;
+		SetServiceStatus(ssh, &ss);
 		core->run();
-	} catch(const Exception& e) {
-		//LOG(modName, "ADCH++ startup failed because: " + e.getError());
+	} catch(const std::exception& e) {
+		fprintf(stderr, "Failed to run service: %s\n", e.what());
+		ss.dwWin32ExitCode = ERROR_SERVICE_SPECIFIC_ERROR;
+		ss.dwServiceSpecificExitCode = 1;
 	}
 
 	ss.dwCurrentState = SERVICE_STOPPED;
@@ -202,33 +199,55 @@ BOOL WINAPI HandlerRoutine(DWORD dwCtrlType) {
 	return FALSE;
 }
 
-static void runConsole() {
+static int runConsole(bool managed) {
 	SetConsoleCtrlHandler(&HandlerRoutine, TRUE);
+	if(managed) {
+		if(GetFileType(GetStdHandle(STD_INPUT_HANDLE)) != FILE_TYPE_PIPE) {
+			fprintf(stderr, "The manager must supply a control pipe.\n");
+			return 2;
+		}
+		setvbuf(stdout, nullptr, _IONBF, 0);
+	}
 
 	printf("Starting."); fflush(stdout);
 
 	try {
 		core = Core::create(configPath);
 
+		if(managed) {
+			// The signal is emitted even when file logging is disabled.
+			core->getLogManager().signalLog().connect([](const string& line) {
+				printf("%s\n", line.c_str());
+			});
+			// Closing the manager's end requests normal plugin shutdown.
+			core->addTimedJob(250, [] {
+				DWORD available;
+				if(!PeekNamedPipe(GetStdHandle(STD_INPUT_HANDLE), nullptr, 0, nullptr, &available, nullptr))
+					core->shutdown();
+			});
+		}
 		printf("."); fflush(stdout);
 		init();
 
-		// LOG(modName, versionString + " starting from console");
-		printf(".\n%s running, press ctrl-c to exit...\n", versionString.c_str());
+		printf(".\n%s running%s\n", versionString.c_str(), managed ? "." : ", press ctrl-c to exit...");
 		core->run();
 
 		core.reset();
 	} catch(const Exception& e) {
 		printf("\n\nFATAL: Can't start ADCH++: %s\n", e.getError().c_str());
+		core.reset();
+		return 1;
 	}
 
 	uninit();
+	return 0;
 }
 
 static void printUsage() {
 	const char* text =
 		"Usage: adchpp [[-c <configdir>] [-i <servicename> | -u <servicename>]] | [-v] | [-h]\n\n"
 		"-c Specify the path of the configuration directory (default: .\\config)\n"
+		"--managed Stream logs and stop on control pipe closure (Windows manager)\n"
 		"-i <service name> Install a service instance (name defaults to 'adchppd-experimental')\n"
 		"-u <service name> Uninstall a service instance\n"
 		"-v Print version number\n"
@@ -243,6 +262,7 @@ int CDECL main(int argc, char* argv[]) {
 	configPath = Util::getAppPath() + "config\\";
 
 	int task = 0;
+	bool managed = false;
 
 	for(int i = 1; i < argc; ++i) {
 		if(_tcscmp(argv[i], _T("-d")) == 0) {
@@ -254,6 +274,8 @@ int CDECL main(int argc, char* argv[]) {
 			i++;
 			serviceName = argv[i];
 			task = 1;
+		} else if(_tcscmp(argv[i], _T("--managed")) == 0) {
+			managed = true;
 		} else if(_tcscmp(argv[i],_T("-c")) == 0) {
 			if((i + 1) == argc) {
 				printf("-c <directory>\n");
@@ -298,9 +320,18 @@ int CDECL main(int argc, char* argv[]) {
 		}
 	}
 
+	if(task == 0 || task == 1) {
+		ConfigUse use(configPath, true);
+		if(use.inUse()) {
+			fprintf(stderr, "This ADCH++ configuration is already in use or inaccessible.\n");
+			return 1;
+		}
+		if(task == 0) return runConsole(managed);
+		runService();
+		core.reset();
+		return 0;
+	}
 	switch(task) {
-		case 0: runConsole(); break;
-		case 1: runService(); break;
 		case 2: installService(); break;
 		case 3: removeService(); break;
 	}

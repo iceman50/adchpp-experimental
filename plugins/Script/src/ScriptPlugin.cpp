@@ -34,10 +34,9 @@ int PLUGIN_API pluginGetVersion() { return PLUGINVERSION; }
 
 int PLUGIN_API pluginLoad(PluginManager *pm) {
 	auto sm = make_shared<ScriptManager>(pm->getCore());
-	sm->load();
-
-	pm->registerPlugin("ScriptManager", sm);
-
+	if(!pm->registerPlugin("ScriptManager", sm)) return 1;
+	// Lua scripts may use interfaces registered later in the plugin list.
+	pm->afterLoad([sm] { return sm->load(); });
 	return 0;
 }
 

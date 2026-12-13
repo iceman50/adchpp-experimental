@@ -75,13 +75,21 @@ void Core::init() {
 
 }
 
-void Core::run() {
+void Core::prepare() {
+	if(prepared) return;
 	// Bind first so plugins can advertise only capabilities backed by active
 	// listeners. The event loop is still stopped, so no client is accepted
 	// before all plugins have loaded.
 	sm->prepare();
-	pm->load();
+	if(!pm->load()) {
+		doShutdown();
+		throw Exception("Failed to initialize configured plugins. Check the hub log.");
+	}
+	prepared = true;
+}
 
+void Core::run() {
+	prepare();
 	sm->run();
 }
 
@@ -91,6 +99,7 @@ void Core::shutdown() {
 }
 
 void Core::doShutdown() {
+	prepared = false;
 	sm->shutdown();
 	pm->shutdown();
 }

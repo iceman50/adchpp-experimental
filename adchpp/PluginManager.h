@@ -195,8 +195,11 @@ public:
 	/// Handle +-commands set by another script, and possibly prevent them from being dispatched
 	ADCHPP_DLL CommandSignal& getCommandSignal(const std::string& commandName);
 
+	/** Register during pluginLoad. Run once after all plugin interfaces exist,
+	 * before accepting clients. Return false to abort startup. */
+	ADCHPP_DLL void afterLoad(const std::function<bool()>& initialize);
 	/** @internal */
-	void load();
+	bool load();
 	/** @internal */
 	void shutdown();
 
@@ -249,6 +252,7 @@ private:
 
 	typedef std::unordered_map<std::string, CommandSignal> CommandHandlers;
 	CommandHandlers commandHandlers;
+	std::vector<std::function<bool()>> initializers;
 	bool handleCommand(Entity& e, const StringList& l);
 };
 
