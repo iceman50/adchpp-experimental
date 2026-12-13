@@ -197,6 +197,7 @@ private:
 	size_t maxCommandSize;
 	size_t logTimeout;
 	uint8_t overflowLimit;
+	bool loginTimerPending = false;
 
 	// Temporary string to use whenever a temporary string is needed (to avoid (de)allocating memory all the time...)
 	std::string strtmp;
@@ -210,6 +211,7 @@ private:
 	void maybeSend(Entity& c, const AdcCommand& cmd);
 
 	void removeLogins(Entity& c) throw();
+	void expireLogins();
 	void removeEntity(Entity& c, Util::Reason reason, const std::string &info) throw();
 
 	bool handle(AdcCommand::SUP, Entity& c, AdcCommand& cmd) throw();

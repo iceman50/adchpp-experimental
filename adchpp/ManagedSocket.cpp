@@ -30,24 +30,16 @@ using namespace std;
 
 ManagedSocket::ManagedSocket(SocketManager &sm, const AsyncStreamPtr &sock_) :
 	sock(sock_),
-	sm(sm)
+	sm(sm),
+	writeTimer(sm.getExecutor())
 { }
 
 ManagedSocket::~ManagedSocket() throw() {
 	dcdebug("ManagedSocket deleted\n");
 }
 
-static size_t sum(const BufferList& l) {
-	size_t bytes = 0;
-	for(BufferList::const_iterator i = l.begin(); i != l.end(); ++i) {
-		bytes += (*i)->size();
-	}
-
-	return bytes;
-}
-
 size_t ManagedSocket::getQueuedBytes() const {
-	return sum(outBuf);
+	return queuedBytes;
 }
 
 void ManagedSocket::write(const BufferPtr& buf, bool lowPrio /* = false */) throw() {
@@ -59,9 +51,6 @@ void ManagedSocket::write(const BufferPtr& buf, bool lowPrio /* = false */) thro
 	if(sm.getMaxBufferSize() > 0 && queued + buf->size() > sm.getMaxBufferSize()) {
 		if(lowPrio) {
 			return;
-		} else if(overflow.has_value() && *overflow + std::chrono::milliseconds(sm.getOverflowTimeout()) < time::SteadyClock::now()) {
-			disconnect(Util::REASON_WRITE_OVERFLOW);
-			return;
 		} else if(!overflow) {
 			overflow = time::SteadyClock::now();
 		}
@@ -71,6 +60,7 @@ void ManagedSocket::write(const BufferPtr& buf, bool lowPrio /* = false */) thro
 	sm.getStats().queueCalls++;
 
 	outBuf.push_back(buf);
+	queuedBytes += buf->size();
 
 	prepareWrite();
 }
@@ -104,14 +94,40 @@ struct Disconnector {
 }
 
 void ManagedSocket::prepareWrite() throw() {
-	if(!writing()) {	// Not writing
-		if(!outBuf.empty()) {
-			lastWrite = time::SteadyClock::now();
-			sock->write(outBuf, Handler<&ManagedSocket::completeWrite>(shared_from_this()));
-		}
-	} else if(time::SteadyClock::now() > *lastWrite + std::chrono::seconds(60)) {
-		disconnect(Util::REASON_WRITE_TIMEOUT);
+	if(!writing() && !outBuf.empty()) {
+		lastWrite = time::SteadyClock::now();
+		sock->write(outBuf, Handler<&ManagedSocket::completeWrite>(shared_from_this()));
 	}
+	checkWriteDeadline();
+}
+
+void ManagedSocket::checkWriteDeadline() {
+	if(!writing() || disconnecting()) return;
+	auto deadline = *lastWrite + std::chrono::seconds(60);
+	auto reason = Util::REASON_WRITE_TIMEOUT;
+	if(overflow) {
+		auto expires = *overflow + std::chrono::milliseconds(sm.getOverflowTimeout());
+		if(expires <= deadline) {
+			deadline = expires;
+			reason = Util::REASON_WRITE_OVERFLOW;
+		}
+	}
+	if(deadline <= time::SteadyClock::now()) {
+		disconnect(reason);
+		return;
+	}
+	// Reuse an earlier wakeup across writes. Recheck progress when it fires,
+	// even if neither the peer nor the rest of the hub has sent more data.
+	if(writeTimerPending && writeTimer.expiry() <= deadline) return;
+	writeTimerPending = true;
+	writeTimer.expires_at(deadline);
+	writeTimer.async_wait([weak = weak_from_this()](const std::error_code& ec) {
+		if(ec) return;
+		if(auto socket = weak.lock()) {
+			socket->writeTimerPending = false;
+			socket->checkWriteDeadline();
+		}
+	});
 }
 
 void ManagedSocket::completeWrite(const std::error_code& ec, size_t bytes) throw() {
@@ -121,23 +137,21 @@ void ManagedSocket::completeWrite(const std::error_code& ec, size_t bytes) throw
 		sm.getStats().sendBytes += bytes;
 		sm.getStats().sendCalls++;
 
+		queuedBytes -= bytes;
+		auto first = outBuf.begin();
 		while(bytes > 0) {
-			BufferPtr& p = *outBuf.begin();
+			BufferPtr& p = *first;
 			if(p->size() <= bytes) {
 				bytes -= p->size();
-				outBuf.erase(outBuf.begin());
+				++first;
 			} else {
 				p = make_shared<Buffer>(p->data() + bytes, p->size() - bytes);
 				bytes = 0;
 			}
 		}
+		outBuf.erase(outBuf.begin(), first);
 
-		if(overflow.has_value()) {
-			size_t left = getQueuedBytes();
-			if(left < sm.getMaxBufferSize()) {
-				overflow.reset();
-			}
-		}
+		if(queuedBytes <= sm.getMaxBufferSize()) overflow.reset();
 
 		if(disconnecting() && outBuf.empty()) {
 			sock->shutdown(Keeper(shared_from_this()));
@@ -150,11 +164,13 @@ void ManagedSocket::completeWrite(const std::error_code& ec, size_t bytes) throw
 }
 
 void ManagedSocket::prepareRead() throw() {
+	if(disconnecting()) return;
 	// We first send in an empty buffer to get notification when there's data available
 	sock->prepareRead(BufferPtr(), Handler<&ManagedSocket::prepareRead2>(shared_from_this()));
 }
 
 void ManagedSocket::prepareRead2(const std::error_code& ec, size_t) throw() {
+	if(disconnecting()) return;
 	if(!ec) {
 		// ADC commands are typically small - using a small buffer
 		// helps with fairness
@@ -210,6 +226,7 @@ void ManagedSocket::completeAccept(const std::error_code& ec) throw() {
 }
 
 void ManagedSocket::completeInit(const std::error_code& ec) throw() {
+	if(disconnecting()) return;
 	if(!ec) {
 		ready();
 	} else {
@@ -225,6 +242,7 @@ void ManagedSocket::ready() throw() {
 }
 
 void ManagedSocket::fail(Util::Reason reason, const std::string &info) throw() {
+	disconnectStarted = true;
 	if(failedHandler) {
 		failedHandler(reason, info);
 
@@ -266,6 +284,14 @@ void ManagedSocket::disconnect(Util::Reason reason, const std::string &info) thr
 	disconnectStarted = true;
 
 	sm.addJob(Reporter(shared_from_this(), &ManagedSocket::fail, reason, info));
+
+	// A TLS handshake may still be pending. Do not start an overlapping
+	// TLS shutdown or retain an already stalled write for another timeout.
+	if(reason == Util::REASON_LOGIN_TIMEOUT || reason == Util::REASON_WRITE_TIMEOUT ||
+		reason == Util::REASON_WRITE_OVERFLOW) {
+		sock->close();
+		return;
+	}
 
 	if(!writing()) {
 		sock->shutdown(Keeper(shared_from_this()));

@@ -28,6 +28,7 @@
 #include "Buffer.h"
 #include "AsyncStream.h"
 #include "TimeUtil.h"
+#include <asio/steady_timer.hpp>
 
 namespace adchpp {
 
@@ -77,6 +78,7 @@ private:
 	void completeInit(const std::error_code&) throw();
 	void ready() throw();
 	void prepareWrite() throw();
+	void checkWriteDeadline();
 	void completeWrite(const std::error_code& ec, size_t bytes) throw();
 	void prepareRead() throw();
 	void prepareRead2(const std::error_code& ec, size_t bytes) throw();
@@ -111,6 +113,9 @@ private:
 	FailedHandler failedHandler;
 
 	SocketManager &sm;
+	size_t queuedBytes = 0;
+	asio::steady_timer writeTimer;
+	bool writeTimerPending = false;
 };
 
 }

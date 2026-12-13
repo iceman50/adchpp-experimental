@@ -83,6 +83,11 @@ public:
 
 	/** Bind all configured listeners without starting the event loop. */
 	ADCHPP_DLL void prepare();
+	bool hasActiveListeners() const { return !activeListeners.empty(); }
+	bool allListenersReady() const { return prepared && listenersReady; }
+
+	/** Run daemon control events on the same thread as the socket handlers. */
+	asio::io_context::executor_type getExecutor() { return io.get_executor(); }
 
 	/** Return whether a listener for this port and address family was bound.
 	 * If available, publicAddress receives its configured HubAddress value and
@@ -144,6 +149,7 @@ private:
 	};
 	std::vector<ActiveListener> activeListeners;
 	bool prepared;
+	bool listenersReady = false;
 
 	IncomingHandler incomingHandler;
 

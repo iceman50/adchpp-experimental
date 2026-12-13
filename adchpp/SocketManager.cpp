@@ -214,8 +214,19 @@ public:
 	}
 
 	virtual void setOptions(size_t bufferSize) {
+#ifdef __linux__
+		// A small fixed SO_RCVBUF disables Linux receive autotuning and can
+		// stall a healthy sender. BufferSize specifies a minimum, not a cap.
+		socket_base::receive_buffer_size current;
+		sock.lowest_layer().get_option(current);
+		if(static_cast<size_t>(current.value()) < bufferSize)
+			sock.lowest_layer().set_option(socket_base::receive_buffer_size(bufferSize));
+#else
 		sock.lowest_layer().set_option(socket_base::receive_buffer_size(bufferSize));
+#endif
 		sock.lowest_layer().set_option(socket_base::send_buffer_size(bufferSize));
+		// ADC exchanges short, latency-sensitive messages, including during login.
+		sock.lowest_layer().set_option(ip::tcp::no_delay(true));
 	}
 
 	virtual std::string getIp() {
@@ -282,7 +293,8 @@ public:
 	}
 
 	virtual void shutdown(const Handler& handler) {
-		sock.shutdown(ip::tcp::socket::shutdown_send);
+		error_code ec;
+		sock.shutdown(ip::tcp::socket::shutdown_send, ec);
 		asio::post(sock.get_executor(), ShutdownHandler(handler));
 	}
 
@@ -384,6 +396,7 @@ public:
 #ifdef HAVE_OPENSSL
 		if(info->secure()) {
 		    context.reset(new ssl::context(ssl::context::tls_server));
+		    SSL_CTX_set_security_level(context->native_handle(), info->TLSParams.securityLevel);
 		    context->set_options(ssl::context::no_sslv2 | ssl::context::no_sslv3 | ssl::context::single_dh_use);
 		    context->use_certificate_chain_file(info->TLSParams.cert);
 		    context->use_private_key_file(info->TLSParams.pkey, ssl::context::pem);
@@ -397,8 +410,6 @@ public:
 			    !SSL_CTX_set_ciphersuites(context->native_handle(), info->TLSParams.cipherSuites13.c_str())) {
 			    throw runtime_error("No configured TLS 1.3 cipher suite is available");
 		    }
-		    SSL_CTX_set_security_level(context->native_handle(), info->TLSParams.securityLevel);
-
 		    // The cipher suites of TLS 1.2 and earlier: forward secret ones only, unless the hub's owner chose otherwise.
 		    const string& ciphers = info->TLSParams.cipherSuites12.empty() ? string(DEFAULT_TLS12_CIPHERS) : info->TLSParams.cipherSuites12;
 		    if (!SSL_CTX_set_cipher_list(context->native_handle(), ciphers.c_str())) {
@@ -451,8 +462,15 @@ public:
 			return;
 		}
 		if(!ec) {
-			socket->sock->setOptions(sm.getBufferSize());
-			socket->setIp(socket->sock->getIp());
+			try {
+				socket->sock->setOptions(sm.getBufferSize());
+				socket->setIp(socket->sock->getIp());
+			} catch(const system_error& e) {
+				LOGC(sm.getCore(), SocketManager::className, "Unable to configure connection: " + string(e.what()));
+				socket->sock->close();
+				prepareAccept();
+				return;
+			}
 		}
 
 		completeAccept(ec, socket);
@@ -492,6 +510,7 @@ void SocketManager::prepare() {
 	work.emplace(io.get_executor());
 	jobs->start();
 	activeListeners.clear();
+	listenersReady = true;
 	set<string> endpoints;
 
 	for(auto i = servers.begin(), iend = servers.end(); i != iend; ++i) {
@@ -527,9 +546,13 @@ void SocketManager::prepare() {
 				const string bindAddress = request->first.empty() ? "<all interfaces>" : request->first;
 				LOG(SocketManager::className, "Unable to resolve listener " + bindAddress + ':' +
 					si->port + ": " + e.what());
+				listenersReady = false;
 				continue;
 			}
 
+			// An unspecified address may resolve to both families. Each explicit
+			// bind request, including each side of a dual-stack pair, needs a socket.
+			const auto previous = activeListeners.size();
 			for(const auto& entry : local) {
 				const auto endpoint = entry.endpoint();
 				const string formatted = formatEndpoint(endpoint);
@@ -550,6 +573,7 @@ void SocketManager::prepare() {
 					LOG(SocketManager::className, "Unable to bind listener " + formatted + ": " + e.what());
 				}
 			}
+			if(activeListeners.size() == previous) listenersReady = false;
 		}
 	}
 }

@@ -19,6 +19,7 @@
 #include "adchpp.h"
 
 #include "ClientManager.h"
+#include "Core.h"
 
 #include "File.h"
 #include "Client.h"
@@ -156,20 +157,31 @@ uint32_t ClientManager::makeSID() {
 
 void ClientManager::onConnected(Client& c) throw() {
 	dcdebug("%s connected\n", AdcCommand::fromSID(c.getSID()).c_str());
-	// First let's check if any clients have passed the login timeout...
-	auto timeout = time::SteadyClock::now() - std::chrono::milliseconds(getLogTimeout());
-
-	while(!logins.empty() && (timeout > logins.front().second)) {
-		Client* cc = logins.front().first;
-
-		dcdebug("ClientManager: Login timeout in state %d\n", cc->getState());
-		cc->disconnect(Util::REASON_LOGIN_TIMEOUT);
-		logins.pop_front();
-	}
-
 	logins.push_back(make_pair(&c, time::SteadyClock::now()));
-
+	if(!loginTimerPending) {
+		loginTimerPending = true;
+		core.getSocketManager().addJob(getLogTimeout(), [this] { expireLogins(); });
+	}
 	signalConnected_(c);
+}
+
+void ClientManager::expireLogins() {
+	// One deadline for the ordered queue, including clients still in TLS init.
+	// Completed or failed logins are removed before their Client is destroyed.
+	while(!logins.empty()) {
+		auto expires = logins.front().second + std::chrono::milliseconds(getLogTimeout());
+		auto remaining = expires - time::SteadyClock::now();
+		if(remaining > time::SteadyClock::duration::zero()) {
+			auto delay = std::chrono::ceil<std::chrono::milliseconds>(remaining);
+			core.getSocketManager().addJob(static_cast<long>(delay.count()), [this] { expireLogins(); });
+			return;
+		}
+
+		auto client = logins.front().first;
+		logins.pop_front();
+		client->disconnect(Util::REASON_LOGIN_TIMEOUT);
+	}
+	loginTimerPending = false;
 }
 
 void ClientManager::onReady(Client& c) throw() {
