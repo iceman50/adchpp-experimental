@@ -1,15 +1,83 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from unittest.mock import patch
 
 from adchpp_ui.model import ConfigError, ConfigModel, run_model_self_test
 
 
 class ConfigModelTests(unittest.TestCase):
+    def test_rejects_ambiguous_tls(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            (directory / "adchpp.xml").write_text(
+                '<ADCHubPlusPlus><Servers><Server Port="2780" TLS="true"/></Servers></ADCHubPlusPlus>'
+            )
+            with self.assertRaisesRegex(ConfigError, "TLS"):
+                ConfigModel().load(directory)
+
+    def test_external_account_change_and_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            model = ConfigModel()
+            model.load(directory)
+            model.save()
+            users = directory / "users.txt"
+            core = directory / "adchpp.xml"
+            external = '[{"nick":"extra","password":"example","level":1}]'
+            users.write_text(external)
+            model.settings.hub_name = "Name only"
+            model.save()
+            self.assertEqual(users.read_text(), external)
+            model.users.append({"nick": "new", "password": "example", "level": 1})
+            with self.assertRaisesRegex(ConfigError, "changed on disk"):
+                model.save()
+            self.assertEqual(users.read_text(), external)
+
+            model.load(directory)
+            before = core.read_bytes()
+            model.settings.hub_name = "Pending"
+            model.users[0]["level"] = 3
+            replace = os.replace
+
+            def fail_accounts(source, destination):
+                if destination == users:
+                    raise PermissionError("Account file busy")
+                replace(source, destination)
+
+            with patch("adchpp_ui.model.os.replace", side_effect=fail_accounts):
+                with self.assertRaises(PermissionError):
+                    model.save()
+            self.assertEqual(core.read_bytes(), before)
+            self.assertEqual(users.read_text(), external)
+            model.save()
+            self.assertEqual(json.loads(users.read_text())[0]["level"], 3)
+            if os.name == "posix":
+                self.assertEqual(users.stat().st_mode & 0o777, 0o600)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux configuration lock")
+    def test_configuration_locked(self) -> None:
+        import fcntl
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            model = ConfigModel()
+            model.load(directory)
+            fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                with self.assertRaisesRegex(ConfigError, "Stop the hub"):
+                    model.save()
+                self.assertFalse((directory / "adchpp.xml").exists())
+            finally:
+                os.close(fd)
+            model.save()
+
     def test_internal_round_trip(self) -> None:
         run_model_self_test()
 

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import copy
+from contextlib import contextmanager
 import json
 import os
 import re
+import shutil
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -115,27 +118,62 @@ def _read_text(path: Path, limit: int = 64 * 1024 * 1024) -> str:
         raise ConfigError(f"Unable to read {path}: {exc}") from exc
 
 
-def _write_atomic(path: Path, contents: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-    )
-    temporary = Path(temporary_name)
+@contextmanager
+def _configuration_lock(directory: Path):
+    if not sys.platform.startswith("linux"):
+        yield
+        return
+    import fcntl
+
+    descriptor = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        if path.exists():
-            os.chmod(temporary, path.stat().st_mode)
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="") as stream:
-            stream.write(contents)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-    except Exception:
         try:
-            os.close(descriptor)
-        except OSError:
-            pass
-        temporary.unlink(missing_ok=True)
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ConfigError("Stop the hub or other editor using this configuration before saving") from exc
+        yield
+    finally:
+        os.close(descriptor)
+
+
+def _save_group(directory: Path, changes: dict[Path, str]) -> None:
+    if not changes:
+        return
+    # Stage beside the originals, so each replacement stays on the same filesystem.
+    stage = Path(tempfile.mkdtemp(prefix=".adchpp-save-", dir=directory))
+    installed: list[Path] = []
+    keep_backups = False
+    try:
+        for path, contents in changes.items():
+            output = stage / path.name
+            with output.open("x", encoding="utf-8", newline="") as stream:
+                stream.write(contents)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if path.exists():
+                shutil.copy2(path, stage / (path.name + ".previous"))
+                shutil.copymode(path, output)
+            if path.name == "users.txt" and os.name == "posix":
+                output.chmod(0o600)
+        for path in changes:
+            os.replace(stage / path.name, path)
+            installed.append(path)
+    except BaseException:
+        for path in reversed(installed):
+            previous = stage / (path.name + ".previous")
+            try:
+                if previous.exists():
+                    os.replace(previous, path)
+                else:
+                    path.unlink()
+            except OSError:
+                keep_backups = True
+        if keep_backups:
+            raise ConfigError(f"Could not restore all files. Check the backup copies in {stage}")
         raise
+    finally:
+        if not keep_backups:
+            shutil.rmtree(stage)
 
 
 def _find_child(parent: ET.Element, tag: str) -> ET.Element | None:
@@ -178,6 +216,8 @@ class ConfigModel:
         self.plugins: list[str] = []
         self.users: list[dict[str, Any]] = []
         self.plugin_settings: dict[str, str] = {}
+        self._originals: dict[Path, str] = {}
+        self._clean: dict[Path, str] = {}
         self._core_root = ET.Element("ADCHubPlusPlus")
         ET.SubElement(self._core_root, "Settings")
         ET.SubElement(self._core_root, "Servers")
@@ -190,11 +230,17 @@ class ConfigModel:
         core_file = self.config_directory / "adchpp.xml"
         existing = core_file.is_file()
         if existing:
-            self._load_core(_read_text(core_file))
+            self._originals[core_file] = _read_text(core_file)
+            self._load_core(self._originals[core_file])
+            self._clean[core_file] = self.serialize_core()
 
         users_file = self.config_directory / "users.txt"
         if users_file.is_file():
-            self._load_users(_read_text(users_file))
+            self._originals[users_file] = _read_text(users_file)
+            self._load_users(self._originals[users_file])
+            self._clean[users_file] = self.serialize_users()
+        elif (self.config_directory / "users.txt.tmp").exists():
+            raise ConfigError("Restore the account backup users.txt.tmp before editing this configuration")
 
         candidates = list(self.plugins)
         if self.config_directory.is_dir():
@@ -209,6 +255,7 @@ class ConfigModel:
             path = self.config_directory / f"{name}.xml"
             if path.is_file():
                 self.plugin_settings[name] = _read_text(path)
+                self._originals[path] = self._clean[path] = self.plugin_settings[name]
         return existing
 
     def set_config_directory(self, directory: str | os.PathLike[str]) -> None:
@@ -246,7 +293,10 @@ class ConfigModel:
                 for attribute, xml_name, _required in LISTENER_ATTRIBUTES:
                     default = getattr(listener, attribute)
                     setattr(listener, attribute, element.get(xml_name, default))
-                listener.tls = element.get("TLS", "0") == "1"
+                tls = element.get("TLS", "0")
+                if tls not in ("0", "1"):
+                    raise ConfigError("Listener TLS must be 0 or 1")
+                listener.tls = tls == "1"
                 self.listeners.append(listener)
 
         plugins = _find_child(root, "Plugins")
@@ -369,7 +419,7 @@ class ConfigModel:
             raise ConfigError(f"Registered-user metadata is not valid JSON: {exc}") from exc
 
         for name, xml_text in self.plugin_settings.items():
-            if not is_safe_plugin_name(name):
+            if not is_safe_plugin_name(name) or name.lower() == "adchpp":
                 raise ConfigError(f"Unsafe plugin settings name: {name}")
             _parse_xml(xml_text, f"{name}.xml")
 
@@ -437,10 +487,20 @@ class ConfigModel:
         users_json = self.serialize_users()
         _parse_xml(core_xml, "Generated adchpp.xml")
         self.config_directory.mkdir(parents=True, exist_ok=True)
-        _write_atomic(self.config_directory / "adchpp.xml", core_xml)
-        _write_atomic(self.config_directory / "users.txt", users_json)
+        files = {self.config_directory / "adchpp.xml": core_xml, self.config_directory / "users.txt": users_json}
         for name, xml_text in self.plugin_settings.items():
-            _write_atomic(self.config_directory / f"{name}.xml", xml_text)
+            files[self.config_directory / f"{name}.xml"] = xml_text
+        changes = {path: text for path, text in files.items() if self._clean.get(path) != text}
+        with _configuration_lock(self.config_directory):
+            for path in changes:
+                if path.is_symlink() or (path.exists() and not path.is_file()):
+                    raise ConfigError(f"Expected a regular file for {path.name}")
+                current = _read_text(path) if path.exists() else None
+                if current != self._originals.get(path):
+                    raise ConfigError(f"{path.name} changed on disk. Reload before saving.")
+            _save_group(self.config_directory, changes)
+        self._originals.update(changes)
+        self._clean.update(changes)
 
 
 def run_model_self_test() -> None:
