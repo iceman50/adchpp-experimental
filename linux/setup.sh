@@ -10,10 +10,11 @@
 #   linux/setup.sh --non-interactive     use answers and defaults, never prompt
 #   linux/setup.sh --ip-helper           only analyze the network and exit
 #
-# See docs/first_time_setup.md for every answer key.
+# The KEYS list below contains the supported answer names.
 
 set -u
-umask 022
+# The setup files, logs, key material and rollback copies are private hub data.
+umask 077
 # Bash 5.2 treats '&' in a replacement string as the matched text; escaping needs it literal.
 shopt -u patsub_replacement 2>/dev/null || true
 
@@ -57,7 +58,7 @@ usage() {
     cat <<'EOF'
 
 Options:
-  --answers FILE      read key=value answers (see docs/first_time_setup.md)
+  --answers FILE      read key=value answers, one per line
   --non-interactive   never prompt; use answers, then defaults
   --ip-helper         only analyze the network (no files are written)
   --force             replace existing configuration without asking (a backup is still made)
@@ -419,25 +420,37 @@ cfg_path() {  # configuration paths are always written as absolute paths
     if [[ $p == /* ]]; then printf '%s' "$p"; else printf '%s' "$PWD/$p"; fi
 }
 
+# ExecStart has its own quoting, specifier and environment expansion rules.
+# WorkingDirectory takes a single path and only expands specifiers.
+unit_argument() {
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    s=${s//%/%%}
+    # systemd expands environment variables in the arguments, not the executable.
+    if [ "${2:-}" != executable ]; then s=${s//\$/\$\$}; fi
+    printf '"%s"' "$s"
+}
+
 BACKUP_DIR=""
 backup_file() {
     local file=$1
     [ -e "$file" ] || return 0
     if [ -z "$BACKUP_DIR" ]; then
-        BACKUP_DIR="${VALUE[config_dir]%/}/backup-$(date +%Y%m%d-%H%M%S)"
-        mkdir -p "$BACKUP_DIR" || die "cannot create $BACKUP_DIR"
+        BACKUP_DIR=$(mktemp -d "${VALUE[config_dir]%/}/backup-$(date +%Y%m%d-%H%M%S)-XXXXXX") || die "cannot create backup directory"
     fi
     cp -p "$file" "$BACKUP_DIR/" || die "cannot back up $file"
 }
 
 write_file() {  # write_file PATH [MODE] <<< content (atomic, with backup)
-    local file=$1 mode=${2:-644} tmp
+    local file=$1 mode=${2:-600} tmp
+    [ ! -e "$file" ] || [ -f "$file" ] || die "expected a regular file at $file"
     backup_file "$file"
     tmp=$(mktemp "${file}.XXXXXX") || die "cannot write next to $file"
-    chmod 600 "$tmp"
-    cat >"$tmp"
-    chmod "$mode" "$tmp"
-    mv -f "$tmp" "$file" || die "cannot replace $file"
+    if ! cat >"$tmp" || ! chmod "$mode" "$tmp" || ! mv -f "$tmp" "$file"; then
+        rm -f -- "$tmp"
+        die "cannot replace $file"
+    fi
 }
 
 # ----- main ----------------------------------------------------------------
@@ -665,6 +678,12 @@ fi
 
 heading "Writing"
 mkdir -p "${VALUE[config_dir]}" 2>/dev/null && [ -w "${VALUE[config_dir]}" ]     || die "cannot write to ${VALUE[config_dir]}: run the script as a user that may create it (for /etc/adchpp use sudo)"
+if [[ $OSTYPE == linux* ]]; then
+    # Hold the daemon/editor lock for the full write, including certificate rotation.
+    command -v flock >/dev/null || die "flock from util-linux is required to lock the configuration"
+    exec 9<"${VALUE[config_dir]}" || die "cannot open configuration directory"
+    flock -n 9 || die "cannot lock configuration directory; stop the hub or other editor first"
+fi
 mkdir -p "$(dirname "${VALUE[log_file]}")" 2>/dev/null || true
 
 # TLS
@@ -692,8 +711,9 @@ if [ "${VALUE[tls_enabled]}" = 1 ]; then
         err=$(cd "$tmpdir" && openssl genpkey -genparam -algorithm DH -pkeyopt group:ffdhe2048 -out dhparam.pem 2>&1 >/dev/null)             || die "openssl could not create the DH parameters: $err"
         (cd "$tmpdir" && openssl x509 -in cacert.pem -noout -checkend 0 >/dev/null) || die "the new certificate is not valid"
         [ "$(cd "$tmpdir" && openssl x509 -in cacert.pem -noout -pubkey | openssl pkey -pubin -outform DER 2>/dev/null | cksum)" =           "$(cd "$tmpdir" && openssl pkey -in privkey.pem -pubout -outform DER 2>/dev/null | cksum)" ] || die "the new certificate and key do not match"
-        for f in cacert.pem privkey.pem dhparam.pem; do backup_file "$certdir/$f"; cp "$tmpdir/$f" "$certdir/$f"; done
-        chmod 600 "$certdir/privkey.pem"; chmod 644 "$certdir/cacert.pem" "$certdir/dhparam.pem"
+        write_file "$certdir/cacert.pem" 644 <"$tmpdir/cacert.pem" || die "cannot install certificate"
+        write_file "$certdir/privkey.pem" 600 <"$tmpdir/privkey.pem" || die "cannot install private key"
+        write_file "$certdir/dhparam.pem" 644 <"$tmpdir/dhparam.pem" || die "cannot install DH parameters"
         cert_path="$certdir/cacert.pem"; key_path="$certdir/privkey.pem"; trusted_path="$certdir/trusted/"
         say "TLS files created in $certdir (the private key is unencrypted; keep it readable only by the hub user)."
     else
@@ -828,12 +848,12 @@ if [ "${VALUE[plugin_script]}" = 1 ]; then
     [ -n "$address" ] && add address "$scheme://$address:${VALUE[port]}"
     if [ "${VALUE[script_bot]}" = 1 ]; then add botname "${VALUE[bot_name]}"; add botdescription "${VALUE[bot_description]}"; add botemail "${VALUE[bot_email]}"; fi
     if [ "${VALUE[script_history]}" = 1 ]; then add history_max "${VALUE[history_max]}"; add history_default "${VALUE[history_default]}"; add history_connect "${VALUE[history_connect]}"; fi
-    { printf '{'; ( IFS=,; printf '%s' "${entries[*]}" ); printf '}\n'; } | write_file "${VALUE[config_dir]}/settings.txt"
+    { printf '{'; ( IFS=,; printf '%s' "${entries[*]}" ); printf '}\n'; } | write_file "${VALUE[config_dir]}/settings.txt" || exit 1
 
     if [ "${VALUE[script_texts]}" = 1 ]; then
         for text in motd rules about; do
             [ -n "${VALUE[$text]}" ] || continue
-            printf '%b\n' "${VALUE[$text]}" | write_file "${VALUE[config_dir]}/$text.txt"
+            printf '%b\n' "${VALUE[$text]}" | write_file "${VALUE[config_dir]}/$text.txt" || exit 1
         done
     fi
 fi
@@ -846,7 +866,7 @@ if [ "${VALUE[admin_create]}" = 1 ]; then
     else
         printf '[{"nick":"%s","password":"%s","level":%s,"regby":"%s","regtime":%s}]\n' \
             "$(json_escape "${VALUE[admin_nick]}")" "$(json_escape "$password")" "${VALUE[admin_level]}" \
-            "$(json_escape "${VALUE[admin_nick]}")" "$(date +%s)" | write_file "$users" 600
+            "$(json_escape "${VALUE[admin_nick]}")" "$(date +%s)" | write_file "$users" 600 || exit 1
         say "Administrator '${VALUE[admin_nick]}' saved (level ${VALUE[admin_level]})."
     fi
 fi
@@ -854,7 +874,13 @@ fi
 # Service file
 if [ "${VALUE[install_service]}" = 1 ]; then
     unit="${VALUE[program_dir]}/adchpp.service"
-    write_file "$unit" <<EOF
+    program=$(cfg_path "${VALUE[program_dir]}")
+    service_user=$(id -un) || die "cannot determine service account"
+    if [ "$EUID" -eq 0 ]; then
+        service_user=adchpp
+        warn "Before installing the unit, choose an unprivileged User= and give it access to the configuration and data files."
+    fi
+    write_file "$unit" 644 <<EOF
 [Unit]
 Description=ADCH++ Experimental hub
 After=network-online.target
@@ -862,8 +888,10 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=${VALUE[program_dir]}
-ExecStart=${VALUE[program_dir]}/adchppd -c ${VALUE[config_dir]}
+User=$service_user
+UMask=0077
+WorkingDirectory=${program//%/%%}
+ExecStart=$(unit_argument "$program/adchppd" executable) -c $(unit_argument "${VALUE[config_dir]}")
 Restart=on-failure
 NoNewPrivileges=true
 
@@ -871,8 +899,8 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 EOF
     say "Service file written: $unit"
-    say "  To use it: sudo cp $unit /etc/systemd/system/ && sudo systemctl enable --now adchpp"
-    say "  (add User= to the unit to run the hub as a dedicated account)"
+    printf '  To use it: sudo cp %q /etc/systemd/system/ && sudo systemctl enable --now adchpp\n' "$unit"
+    say "  Review User=$service_user and directory permissions before installing."
 fi
 
 if [ "${VALUE[open_firewall]}" = 1 ]; then
@@ -886,5 +914,5 @@ fi
 heading "Done"
 [ -n "$BACKUP_DIR" ] && say "Replaced files were backed up in $BACKUP_DIR"
 say "Start the hub with:"
-say "  cd ${VALUE[program_dir]} && ./adchppd -c ${VALUE[config_dir]}"
+printf '  cd %q && ./adchppd -c %q\n' "${VALUE[program_dir]}" "${VALUE[config_dir]}"
 exit 0

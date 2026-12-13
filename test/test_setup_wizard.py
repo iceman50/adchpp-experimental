@@ -5,7 +5,8 @@
 """First-time setup scripts: windows/Setup.ps1 and linux/setup.sh.
 
 * The native wizard writes a configuration that the real hub starts with
-  (TLS, IPv4 + IPv6, HBRI, scripts) and the generated administrator can log in.
+  (TLS, IPv4 + IPv6, HBRI, scripts) and the generated administrator can log in
+  and validate the secondary address in both directions.
 * Both wizards produce the same configuration for the same answers.
 * The IP helper reaches the right verdict for different networks.
 * Bad answers are rejected before anything is written; reruns make backups.
@@ -213,7 +214,9 @@ def login(port: int, host: str, family: int, work: Path, nick: str, password: st
         sid = session.until("ISID ").split()[1]
         hub_inf = ""
         pid = b"W" * 24
-        session.send(f"BINF {sid} NI{nick} PD{base64.b32encode(pid).decode().rstrip('=')} ID{tiger(pid, work)} SL4 FS0")
+        secondary = "6" if family == socket.AF_INET else "4"
+        session.send(f"BINF {sid} NI{nick} PD{base64.b32encode(pid).decode().rstrip('=')} "
+                     f"ID{tiger(pid, work)} SL4 FS0 I40.0.0.0 I6:: U{secondary}12345")
         challenge = session.until("IGPA ").split()[1]
         salt = base64.b32decode(challenge + "=" * (-len(challenge) % 8))
         session.send("HPAS " + tiger(password.encode() + salt, work))
@@ -223,7 +226,23 @@ def login(port: int, host: str, family: int, work: Path, nick: str, password: st
                 hub_inf = line
             if line.startswith("ISTA 2") or line.startswith("ISTA 1"):
                 return supports, hub_inf, False
+            assert not line.startswith("ITCP "), "HBRI challenge sent before login completed"
             if line.startswith("BINF " + sid + " "):
+                assert not field(line, "I" + secondary) and not field(line, "U" + secondary), line
+                callback_host, callback_family = (("::1", socket.AF_INET6) if secondary == "6"
+                                                  else ("127.0.0.1", socket.AF_INET))
+                request = session.until("ITCP ")
+                assert field(request, "I" + secondary) == callback_host
+                assert field(request, "P" + secondary) == str(port)
+                validation = Session(port, callback_host, callback_family, tls=True)
+                try:
+                    validation.send("HTCP TO" + field(request, "TO"))
+                    assert validation.until("ISTA ").startswith("ISTA 000 ")
+                finally:
+                    validation.close()
+                update = session.until("BINF " + sid + " ")
+                assert field(update, "I" + secondary) == callback_host, update
+                assert field(update, "U" + secondary) == "12345", update
                 return supports, hub_inf, True
         return supports, hub_inf, False
     finally:
@@ -231,7 +250,9 @@ def login(port: int, host: str, family: int, work: Path, nick: str, password: st
 
 
 def field(line: str, name: str) -> str:
-    for part in line.split()[1:]:
+    # A broadcast SID can coincidentally start with a field name such as I6.
+    first = 2 if line.startswith("BINF ") else 1
+    for part in line.split()[first:]:
         if part.startswith(name):
             return part[2:].replace(r"\s", " ").replace(r"\n", "\n").replace("\\\\", "\\")
     return ""
@@ -260,6 +281,12 @@ def hub_runs_on_generated_config(kind: str) -> None:
         env = dict(os.environ, LUA_PATH=f"{(work / 'Scripts').as_posix()}/?.lua;{BIN.as_posix()}/lua/?.lua;;")
         process = start_hub(config, port, env)
         try:
+            if kind == "sh" and sys.platform.startswith("linux"):
+                original_key = (work / "certs/privkey.pem").read_bytes()
+                blocked = run_wizard(kind, answers, work, extra=["--force"])
+                assert blocked.returncode and "cannot lock configuration" in blocked.stderr, blocked
+                assert (work / "certs/privkey.pem").read_bytes() == original_key
+                assert not list(config.glob("backup-*"))
             supports, hub_inf, ok = login(port, "127.0.0.1", socket.AF_INET, work, "WizardAdmin", PASSWORD)
             assert ok, "the generated administrator could not log in over IPv4"
             assert {"ADHBRI", "ADRTF0", "ADBBS0"} <= supports, supports
@@ -271,6 +298,12 @@ def hub_runs_on_generated_config(kind: str) -> None:
             assert not bad, "a wrong password was accepted"
         finally:
             stop_hub(process)
+        if kind == "sh" and os.name == "posix":
+            assert process.returncode == 0, "SIGTERM did not complete normal shutdown"
+            for name in ("users.txt", "users.txt.tmp"):
+                account_file = config / name
+                assert account_file.stat().st_mode & 0o077 == 0, name
+                assert json.loads(account_file.read_text())[0]["nick"] == "WizardAdmin"
         log = (work / "hub.log").read_text(encoding="utf-8", errors="replace")
         assert "HBRI enabled" in log, log
         assert "Validation token lifetime is 30 seconds" in log, log
@@ -427,6 +460,35 @@ def interactive_prompts(kind: str) -> None:
         assert json.loads((config / "settings.txt").read_text())["website"] == "https://example.org"
 
 
+def linux_service_unit() -> None:
+    with tempfile.TemporaryDirectory(prefix="adchpp service ") as temp:
+        work = Path(temp)
+        program = work / "Hub 50% $test"
+        program.mkdir()
+        (program / "adchppd").symlink_to(BIN / "adchppd")
+        values = base_answers(work, free_port(), True)
+        values.update(program_dir=str(program), install_service="1", admin_create="0",
+                      tls_enabled="0", tls_generate="0")
+        answers = work / "answers.conf"
+        answers.write_text(answers_text(values))
+        must_succeed(run_wizard("sh", answers, work))
+        unit = program / "adchpp.service"
+        content = unit.read_text()
+        assert "UMask=0077\n" in content and "User=" in content
+        assert "User=root\n" not in content and "User=0\n" not in content
+        assert f'WorkingDirectory={work}/Hub 50%% $test\n' in content
+        assert f'ExecStart="{work}/Hub 50%% $test/adchppd" -c "{work}/config"' in content
+        if shutil.which("systemd-analyze"):
+            subprocess.run(["systemd-analyze", "verify", "--man=no", unit], check=True, timeout=20)
+        # A piped writer runs in a subshell. Propagate its error to setup.sh.
+        (work / "config" / "users.txt").mkdir()
+        values["admin_create"] = "1"
+        answers.write_text(answers_text(values))
+        failed = run_wizard("sh", answers, work, extra=["--force"])
+        assert failed.returncode and "expected a regular file" in failed.stderr, failed
+        assert "Administrator 'WizardAdmin' saved" not in failed.stdout
+
+
 def main() -> None:
     native = "ps" if os.name == "nt" else "sh"
     kinds = [kind for kind, tool in (("ps", POWERSHELL), ("sh", BASH)) if tool]
@@ -434,6 +496,9 @@ def main() -> None:
     if (BIN / ("adchppd.exe" if os.name == "nt" else "adchppd")).is_file():
         hub_runs_on_generated_config(native)
         print(f"hub starts and the administrator logs in on {native} output")
+        if sys.platform.startswith("linux"):
+            linux_service_unit()
+            print("Linux service file permissions and path quoting passed")
     else:
         print(f"no hub binary in {BIN}: skipping the hub start")
     if len(kinds) == 2:
