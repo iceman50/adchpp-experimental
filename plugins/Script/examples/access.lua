@@ -358,7 +358,7 @@ settings.owner = {
 settings.passinlist = {
 	help = "show passwords and levels of users with a lower level in +listregs, 1 = show, 0 = don't show",
 
-	value = 1
+	value = 0
 }
 
 settings.sendversion = {
@@ -411,27 +411,55 @@ function registered_users()
 	return ret
 end
 
-local function load_users()
-	users.cids = {}
-	users.nicks = {}
+local function decode_users(contents)
+	local ok, list = aio.json_loader(contents)
+	if not ok or base.type(list) ~= "table" or not contents:find("^%s*%[") then
+		return false, "Expected an array of accounts"
+	end
 
-	local ok, list, err = aio.load_file(users_file, aio.json_loader)
+	local nicks, cids = {}, {}
+	for index, user in base.pairs(list) do
+		if base.type(index) ~= "number" or base.type(user) ~= "table" then
+			return false, "Invalid account record"
+		end
+		if user.nick == "" then user.nick = nil end
+		if user.cid == "" then user.cid = nil end
+		if (not user.nick and not user.cid)
+			or (user.nick ~= nil and base.type(user.nick) ~= "string")
+			or (user.cid ~= nil and base.type(user.cid) ~= "string")
+			or base.type(user.password) ~= "string" or user.password == ""
+			or base.type(user.level) ~= "number" or user.level < 1
+			or user.level > 2147483647 or user.level ~= math.floor(user.level) then
+			return false, "Incomplete or invalid account at index " .. index
+		end
+		if (user.nick and nicks[user.nick]) or (user.cid and cids[user.cid]) then
+			return false, "Duplicate nickname or CID at index " .. index
+		end
+		if user.nick then nicks[user.nick] = user end
+		if user.cid then cids[user.cid] = user end
+	end
+	return true, { nicks = nicks, cids = cids }
+end
+
+local function load_users()
+	-- A new hub can have no accounts. A damaged or unreadable account
+	-- database must not turn an existing hub into an unregistered one.
+	local function missing(path)
+		local file, _, code = base.io.open(path, "r")
+		if file then file:close() end
+		return code == 2
+	end
+	if missing(users_file) and missing(users_file .. ".tmp") then return end
+
+	local ok, accounts, err = aio.load_file(users_file, decode_users)
 
 	if err then
 		log('User loading: ' .. err)
 	end
 	if not ok then
-		return
+		base.error("Cannot load users.txt or its backup")
 	end
-
-	for _, user in base.pairs(list) do
-		if user.cid then
-			users.cids[user.cid] = user
-		end
-		if user.nick then
-			users.nicks[user.nick] = user
-		end
-	end
+	users.nicks, users.cids = accounts.nicks, accounts.cids
 end
 
 local function save_users()
@@ -1482,10 +1510,10 @@ commands.mypass = {
 			-- already regged
 			user.password = parameters
 			save_users()
-			autil.reply(c, "Your password has been changed to:  " .. parameters)
+			autil.reply(c, "Your password has been changed")
 		elseif settings.allowreg.value ~= 0 then
 			register_user(c:getCID():toBase32(), c:getField("NI"), parameters, 1, c:getField("NI"))
-			autil.reply(c, "You're now successfuly registered with the Password:  " .. parameters)
+			autil.reply(c, "You're now registered")
 		else
 			autil.reply(c, "You are not allowed to register by yourself; ask an operator to do it for you")
 			return
@@ -1540,6 +1568,13 @@ commands.regnick = {
 
 		local cid
 		if other then
+			-- findByNick returns an Entity. Only the Client binding exposes
+			-- disconnect, and the hub and bots cannot log in as users.
+			other = other:asClient()
+			if not other then
+				autil.reply(c, "This nickname belongs to the hub or a bot")
+				return
+			end
 			cid = other:getCID():toBase32()
 		end
 
@@ -1577,6 +1612,8 @@ commands.regnick = {
 			autil.reply(c, '"' .. nick .. '" has been un-registered')
 
 			if other then
+				set_level(other, 0)
+				other:unsetFlag(adchpp.Entity_FLAG_REGISTERED)
 				autil.reply(other, "You've been un-registered")
 			end
 			return
@@ -1586,7 +1623,7 @@ commands.regnick = {
 
 		register_user(cid, nick, password, level, c:getField("NI"))
 
-		local msg = "\n\tYou have successfully registered:\n\n\t\tNick:\t" .. nick .. "\n\t\tPassword:\t" .. password .. "\n"
+		local msg = "\n\tYou have successfully registered:\n\n\t\tNick:\t" .. nick .. "\n"
 		local address = settings.address.value
 		if (address and address:len() > 0) then
 			msg = msg .. "\t\tHub address:\t" .. address .. "\n"
@@ -1594,8 +1631,11 @@ commands.regnick = {
 		autil.reply(c, msg)
 
 		if other then
-			set_level(other, level) -- Automatically set the new level
-			autil.reply(other, "You've been successfully registered with the password \"" .. password .. "\"")
+			-- Apply the new role only after the user authenticates again.
+			set_level(other, 0)
+			other:unsetFlag(adchpp.Entity_FLAG_REGISTERED)
+			autil.reply(other, "Your registration changed. Reconnect with your new password.")
+			other:disconnect(adchpp.Util_REASON_PLUGIN)
 		end
 	end,
 

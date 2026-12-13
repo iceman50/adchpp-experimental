@@ -40,20 +40,6 @@ function load_file(path, post_load)
 	return false, nil, str .. '; ' .. str2
 end
 
--- write to a file after having backed it up to a .tmp file.
--- return value: error message on failure, nothing otherwise.
-function save_file(path, contents)
-
-	-- start by saving a backup, in case writing fails.
-	local ok, str = read_file(path)
-	if ok then
-		write_file(path .. '.tmp', str)
-	end
-
-	-- the file has been backed up; now write to it.
-	return write_file(path, contents)
-end
-
 -- Stage the complete file before rotating the current copy into load_file's backup.
 -- Windows requires the rename destination to be absent.
 function replace_file(path, contents)
@@ -76,6 +62,10 @@ function replace_file(path, contents)
 		return move_err
 	end
 end
+
+-- Keep existing callers on the staged path. Renaming the previous file
+-- preserves its permissions and avoids truncating it on a failed write.
+save_file = replace_file
 
 -- wrapper around a json decoder, suitable for use as the post_load param of load_file.
 function json_loader(str)

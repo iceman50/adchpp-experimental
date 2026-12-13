@@ -25,7 +25,7 @@ def tiger(data, work):
 
 
 class Client:
-    def __init__(self, stack, port, work, nick, operator=False):
+    def __init__(self, stack, port, work, nick, operator=False, password=None):
         self.socket = stack.enter_context(socket.create_connection(("127.0.0.1", port), timeout=4))
         self.stream = stack.enter_context(self.socket.makefile("rb"))
         self.send("HSUP ADBASE ADTIGR")
@@ -33,10 +33,10 @@ class Client:
         pid = (b"O" if operator else b"G") * 24
         self.send(f"BINF {self.sid} NI{nick} PD{base64.b32encode(pid).decode().rstrip('=')} "
                   f"ID{tiger(pid, work)} SL4 FS0")
-        if operator:
+        if operator or password is not None:
             challenge = self.until("IGPA ")[-1].split()[1]
             salt = base64.b32decode(challenge + "=" * (-len(challenge) % 8))
-            self.send("HPAS " + tiger(b"test-password" + salt, work))
+            self.send("HPAS " + tiger((password or b"test-password") + salt, work))
         self.login = self.until("Type +start")
 
     def send(self, text):
@@ -140,6 +140,18 @@ end)
         op.command("+modqueue", "No open reports")
         op.command("+maint cancel", "maintenance cancelled")
         guest.command("+maint", "No maintenance")
+
+        # A live grant must require authentication. A live revocation must
+        # take effect on the existing connection and survive a restart.
+        reply = op.command("+regnick Member member-secret 3", "successfully registered")
+        listing = op.command("+listregs Member", "Nick: Member")
+        assert "member-secret" not in "".join(reply + listing)
+        while guest.stream.readline():
+            pass
+        member = Client(clients, port, directory, "Member", password=b"member-secret")
+        member.command("+modqueue", "No open reports")
+        op.command("+regnick Member", "has been un-registered")
+        member.command("+modqueue", "for operators")
 
     # Resume a notice just before its five-minute reminder, without waiting half an hour.
     snapshot = json.loads(data.read_text())
