@@ -42,3 +42,6 @@
 
 # Local patch stash (not part of the project)
 /patches/
+
+# Local audits and private documentation
+/docs/unshared/

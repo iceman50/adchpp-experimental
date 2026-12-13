@@ -7,6 +7,24 @@ iceman50 ADCH++ changelog
 This file records changes maintained by the iceman50 ADCH++ fork. The
 upstream project history remains in changelog.txt.
 
+2026-12-13
+----------
+
+* Added the optional LibDWT Windows manager for setup, local IP selection,
+  listeners and TLS, plugin load order and XML, Lua settings, registrations,
+  MOTD and other hub files.
+* The Windows daemon can stream logs to the manager and shut down when
+  its control pipe closes. The daemon and manager coordinate access to
+  the same configuration folder across Windows sessions.
+* The manager displays the running hub and PID on every page, detects
+  separately started daemons and prevents duplicate starts. It distinguishes
+  hubs using different configuration folders with the same executable.
+* The manager's sidebar now offers Native Dark Mode, Dark Mode and Light
+  Mode. Theme changes apply immediately and are saved per Windows user.
+* HBRI logs both callback endpoints and the XML settings that supplied them
+  at startup. The manager checks the configured IPv6 address against local
+  preferred addresses and can update Address6 or restore listener inheritance.
+
 2026-12-05
 ----------
 
@@ -17,7 +35,7 @@ First-time setup
   options, write adchpp.xml, Script.xml, HBRI.xml, RTF0.xml, BBS0.xml,
   settings.txt, the text files and the first administrator account, and back up
   every file they replace. Answers can be supplied in a key=value file for
-  unattended setups. See docs/first_time_setup.md.
+  unattended setups.
 * The setup scripts include an IP helper: it classifies the local IPv4 and IPv6
   addresses (private, carrier-grade NAT, public, unique-local, global, temporary),
   optionally looks up the public addresses, checks DNS names, and says whether

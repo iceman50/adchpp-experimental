@@ -37,9 +37,10 @@ without a backup.
   Script plugins.
 - **Community features** in the Lua scripts: member help, maintenance notices,
   and private reports.
-- **Optional configuration UI.** A standalone PyQt6 manager for setup, listeners,
-  registered users, and plugins. It has no effect on the normal build. See
-  [adchpp-ui/README.md](adchpp-ui/README.md).
+- **Windows manager.** The optional native LibDWT manager
+  handles first setup, listeners, plugin XML, Lua policy, accounts, hub texts
+  and a live console. The [standalone PyQt6 editor](adchpp-ui/README.md)
+  remains available for cross-platform offline configuration.
 
 The full list of changes is in [changelog-iceman50.txt](changelog-iceman50.txt).
 The upstream project history remains in [changelog.txt](changelog.txt).
@@ -57,25 +58,47 @@ If `asio.hpp` is not on your compiler's include path, pass
 `asio_include=/path/to/asio/include`. Build products are written under
 `build/experimental/`.
 
-To run from the build directory:
+For the optional Windows manager, add `tools=mingw arch=x64 manager=yes`
+to the SCons command. Set `libdwt` to the LibDWT source tree with its matching
+MinGW-w64 library and `json_include` to the directory containing
+`nlohmann/json.hpp`. Run `makensis /DWITH_MANAGER ADCHPP.nsi` to include
+the manager in the Windows installer.
+
+To package a Linux x86-64 release build with Lua and the bundled plugins, run
+`bash linux/package.sh` from the source directory. The archive and its SHA-256
+checksum are written to `build/experimental/`. Extract the archive in a new
+folder, run `./setup.sh` there and follow the [first-time setup](#first-time-setup) instructions.
+
+To run directly from a new Linux build directory, copy the bundled scripts
+and run the wizard as the account that will run the hub. The wizard creates
+the configuration and first administrator.
 
 ```sh
 cd build/experimental/release-default-x64/bin/
-mkdir -p config scripts
-cp -r ../../../../plugins/Script/examples/. scripts/
-cp -r ../../../../etc/. config/
-./adchppd -c ./config
+mkdir -p Scripts
+cp ../../../../plugins/Script/examples/*.lua Scripts/
+bash ../../../../linux/setup.sh
+./adchppd -c "$PWD/config"
 ```
 
 ## First-time setup
 
+On Windows, launch `adchpp-manager.exe` from a manager-enabled package.
+Pick a writable configuration folder, complete **Initial setup**, then open
+**Live console** to start the hub. To edit an existing hub, stop it and open
+the folder containing its `adchpp.xml`.
+
 `Setup.cmd` (in the program folder of a Windows install, `windows/Setup.cmd` in
-the source tree) and `linux/setup.sh` ask for every hub, network, TLS, plugin and
+the source tree) and `bash linux/setup.sh` ask for hub, network, TLS, plugin and
 policy option, write the configuration files, and create the first
 administrator. They include an IP helper that analyzes your IPv4 and IPv6
-addresses and says whether HBRI makes sense for your network. Answers can also
-come from a file, for unattended setups. See
-[docs/first_time_setup.md](docs/first_time_setup.md).
+addresses and says whether HBRI makes sense for your network. For unattended
+setup, supply a file with one `key=value` answer per line. The scripts list
+the supported names in `$Keys` and `KEYS`, respectively.
+
+On Linux, run setup as the hub user. Stop the hub before running setup again.
+With the default configuration directory, start the hub from the program folder
+with `./adchppd -c "$PWD/config"`. Use Ctrl+C to stop it.
 
 The upstream ADCH++ releases are available from
 [SourceForge](https://sourceforge.net/projects/adchpp); the experimental
@@ -83,8 +106,7 @@ version is built from this repository.
 
 ## Documentation
 
-- [First-time setup](docs/first_time_setup.md): the setup wizard, the IP helper
-  and every answer key.
+- [First-time setup](#first-time-setup) covers the manager and setup wizards.
 - [Basic guide](docs/user_guide/basic_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/basic_guide.html)):
   setup for beginners, including platform notes, dependencies, and hub setup.
 - [Expert guide](docs/user_guide/expert_guide.txt) ([online](https://adchpp.sourceforge.io/user_guide/expert_guide.html)):

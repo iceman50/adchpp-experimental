@@ -14,8 +14,8 @@ text files and the first administrator account. Every file it replaces is copied
 to a backup folder first.
 
 .PARAMETER Answers
-A key=value file with answers (see docs\first_time_setup.md). Anything it does
-not answer is asked, or defaulted with -NonInteractive.
+A file with one key=value answer per line. The $Keys list below contains the
+supported names. Unanswered questions use defaults with -NonInteractive.
 
 .PARAMETER NonInteractive
 Never prompt: use the answers file, then defaults.
