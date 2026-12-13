@@ -290,12 +290,10 @@ bool HBRIManager::loadConfig() {
 			return true;
 		}
 
-		if(address4.empty()) {
-			address4 = listenerAddress4;
-		}
-		if(address6.empty()) {
-			address6 = listenerAddress6;
-		}
+		const bool inherit4 = address4.empty();
+		const bool inherit6 = address6.empty();
+		if(inherit4) address4 = listenerAddress4;
+		if(inherit6) address6 = listenerAddress6;
 
 		string resolved4;
 		string resolved6;
@@ -314,6 +312,10 @@ bool HBRIManager::loadConfig() {
 		}
 		address4 = resolved4;
 		address6 = resolved6;
+		LOG(className, "IPv4 callback " + address4 + ":" + port + " from " +
+			(inherit4 ? "adchpp.xml HubAddress4" : "HBRI.xml Address4"));
+		LOG(className, "IPv6 callback [" + address6 + "]:" + port + " from " +
+			(inherit6 ? "adchpp.xml HubAddress6" : "HBRI.xml Address6"));
 		return true;
 	} catch(const Exception& e) {
 		LOG(className, "Unable to load HBRI.xml: " + e.getError());

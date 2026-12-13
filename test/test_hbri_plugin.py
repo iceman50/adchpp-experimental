@@ -79,7 +79,8 @@ class ADCConnection:
 
 
 def named(line: str, name: str) -> str | None:
-    for parameter in line.split()[1:]:
+    first = 2 if line.startswith("BINF ") else 1
+    for parameter in line.split()[first:]:
         if parameter.startswith(name):
             return parameter[2:]
     return None
@@ -241,6 +242,7 @@ def enabled_test(config: Path) -> None:
         challenge = main.until(lambda line: line.startswith("ITCP "))
         assert named(challenge, "I6") == "::1"
         assert named(challenge, "P6") == str(port)
+        assert f"IPv6 callback [::1]:{port} from adchpp.xml HubAddress6" in hub_log(config)
 
         validation = validate(challenge, socket.AF_INET6, port)
         assert validation.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 000 ")
@@ -446,6 +448,7 @@ def dns_resolution_test(config: Path) -> None:
         main.until(lambda line: line.startswith("BINF " + sid + " "))
         challenge = main.until(lambda line: line.startswith("ITCP "))
         assert named(challenge, "I6") == "::1"
+        assert f"IPv6 callback [::1]:{port} from HBRI.xml Address6" in hub_log(config)
         validation = validate(challenge, socket.AF_INET6, port)
         assert validation.until(lambda line: line.startswith("ISTA ")).startswith("ISTA 000 ")
         validation.close()
